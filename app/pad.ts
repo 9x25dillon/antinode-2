@@ -49,8 +49,28 @@ export interface Intent {
   confirm: boolean;
   /** Stop the world. One-shot. */
   pause: boolean;
-  /** -1, 0 or +1: step the channel's harmonic. One-shot. The third dimension. */
+  /** -1, 0 or +1: step the channel's harmonic. One-shot. Moves EVERY plane. */
   depth: number;
+  /**
+   * Antinode II. -1, 0 or +1: inflate a vesicle and change plane ALONE, toward
+   * the floor or the ceiling. One-shot. The d-pad, the wheel, and the touch
+   * RISE / SINK buttons; the whole-channel retune moved to [ and ].
+   */
+  rise: number;
+  /**
+   * Antinode II. Held: throw what you hold in this direction. The right stick
+   * (twin-stick) or the arrow keys give a direction of their own; RB, L and the
+   * touch FIRE button give `fireAlong`, and the game throws along your heading.
+   */
+  fire: { x: number; y: number } | null;
+  fireAlong: boolean;
+  /**
+   * Antinode II. FOLD: tap to string the selected cell onto the chain in your
+   * hand, hold to let the chain go into the water, where your grip folds it.
+   * G on keys, L3 on a pad (outside an Expedition, where L3 is the forge).
+   */
+  fold: boolean;
+  foldDown: boolean;
   /** Call on your companion: its one active, on a cooldown. One-shot. */
   call: boolean;
   /** Open the crystal forge (V or left-stick click). */
@@ -64,11 +84,15 @@ export interface Intent {
   mute: boolean;
 }
 
+/** How far the right stick must be pushed before it fires. Past the deadzone,
+ *  so resting a thumb on it does not empty your hand. */
+const FIRE_STICK = 0.35;
+
 const NOTHING: Intent = {
   move: { x: 0, y: 0 }, grip: false, dash: false, place: false, placeDown: false,
   lift: false, liftDown: false,
   crown: false, crownDown: false, cycle: 0, confirm: false, pause: false,
-  depth: 0, call: false, mute: false,
+  depth: 0, rise: 0, fire: null, fireAlong: false, fold: false, foldDown: false, call: false, mute: false,
 };
 
 /** Buttons in the standard mapping, by the name written on an Xbox pad. */
@@ -80,15 +104,22 @@ interface Layout {
   grip: number[]; dash: number[]; place: number[]; lift: number[]; crown: number[];
   prev: number[]; next: number[]; confirm: number[]; pause: number[];
   up: number[]; down: number[]; call: number[]; mute: number[];
+  /** Antinode II: throw along your heading. */
+  fire: number[];
 }
 
 // NOTHING THAT WAS ALREADY BOUND MOVED. The call went on the right stick's
 // click, which nothing used, and the d-pad's sideways pair steps the rack both
 // ways — a rack that reaches a hundred cells cannot be walked one way only.
+//
+// ANTINODE II took RB off grip (RT still grips) and made it FIRE, and the
+// d-pad's up and down change plane instead of retuning the whole channel. The
+// right stick aims and fires, twin-stick, except on an Expedition, where it
+// is still the cross-phase trim and RB is how you shoot.
 const STANDARD: Layout = {
-  grip: [RT, RB], dash: [A, LT], place: [X], lift: [LB], crown: [Y],
+  grip: [RT], dash: [A, LT], place: [X], lift: [LB], crown: [Y],
   prev: [LEFT], next: [B, RIGHT], confirm: [START, A], pause: [START],
-  up: [12], down: [13], call: [R3], mute: [BACK],
+  up: [12], down: [13], call: [R3], mute: [BACK], fire: [RB],
 };
 
 /**
@@ -109,7 +140,7 @@ const STANDARD: Layout = {
 const LOOSE: Layout = {
   grip: [4, 5, 6, 7], dash: [0, 1], place: [2], lift: [4], crown: [3],
   prev: [14], next: [5, 15], confirm: [0, 1, 2, 3, 8, 9], pause: [9, 8],
-  up: [12], down: [13], call: [10, 11], mute: [8],
+  up: [12], down: [13], call: [10, 11], mute: [8], fire: [],
 };
 
 export class Pad {
@@ -248,13 +279,19 @@ export class Pad {
       out.cycle = (anyHit(m.prev) ? -1 : 0) + (anyHit(m.next) ? 1 : 0);
       out.confirm = anyHit(m.confirm);
       out.pause = anyHit(m.pause);
-      out.depth = (anyHit(m.up) ? 1 : 0) + (anyHit(m.down) ? -1 : 0);
+      out.rise = (anyHit(m.up) ? 1 : 0) + (anyHit(m.down) ? -1 : 0);
+      out.fireAlong = anyDown(m.fire);
       out.call = anyHit(m.call);
-      out.forge = gp.mapping === "standard" && anyHit([10]);
+      if (this.trimShown) out.forge = gp.mapping === "standard" && anyHit([10]);
+      else if (gp.mapping === "standard") { out.fold = anyHit([10]); out.foldDown = anyDown([10]); }
       // Only the standard mapping promises axis 2 is the right stick; a loose
       // pad's axis 2 is often a trigger resting at -1, which would hold a full
       // trim forever and drain the bank without anybody touching anything.
-      if (gp.mapping === "standard") out.trim = this.stick(gp.axes[2] ?? 0, 0).x;
+      if (gp.mapping === "standard") {
+        const rs = this.stick(gp.axes[2] ?? 0, gp.axes[3] ?? 0);
+        if (this.trimShown) out.trim = rs.x;
+        else if (Math.hypot(rs.x, rs.y) > FIRE_STICK) out.fire = rs;
+      }
       out.mute = anyHit(m.mute);
 
       this.prev = [...gp.buttons].map((_, i) => down(i));
@@ -280,18 +317,28 @@ export class Pad {
     if (ts.x !== 0 || ts.y !== 0) out.move = ts;
 
     let kx = 0, ky = 0;
-    if (k("KeyA") || k("ArrowLeft")) kx -= 1;
-    if (k("KeyD") || k("ArrowRight")) kx += 1;
-    if (k("KeyW") || k("ArrowUp")) ky -= 1;
-    if (k("KeyS") || k("ArrowDown")) ky += 1;
+    if (k("KeyA")) kx -= 1;
+    if (k("KeyD")) kx += 1;
+    if (k("KeyW")) ky -= 1;
+    if (k("KeyS")) ky += 1;
     if (kx !== 0 || ky !== 0) {
       const r = Math.hypot(kx, ky);
       out.move = { x: kx / r, y: ky / r };
     }
-    // The channel's harmonic, which a keyboard reaches with the wheel and a
-    // finger reaches with these.
-    if (tap("TouchDepthUp")) out.depth += 1;
-    if (tap("TouchDepthDown")) out.depth -= 1;
+    // ANTINODE II: the arrows are the second stick. WASD moves, arrows throw.
+    let fx = 0, fy = 0;
+    if (k("ArrowLeft")) fx -= 1;
+    if (k("ArrowRight")) fx += 1;
+    if (k("ArrowUp")) fy -= 1;
+    if (k("ArrowDown")) fy += 1;
+    if (fx !== 0 || fy !== 0) out.fire = { x: fx, y: fy };
+    if (k("KeyL") || k("TouchFire")) out.fireAlong = true;
+    // Changing plane: the wheel (in drifter.ts), Page Up / Down, and the touch pair.
+    if (tap("TouchRise") || tap("PageUp")) out.rise += 1;
+    if (tap("TouchSink") || tap("PageDown")) out.rise -= 1;
+    // The whole-channel retune, which moves every plane at once.
+    if (tap("BracketRight")) out.depth += 1;
+    if (tap("BracketLeft")) out.depth -= 1;
 
     if (k("Space") || k("ShiftLeft") || k("ShiftRight")) out.grip = true;
     if (tap("KeyK") || tap("KeyJ") || tap("ControlLeft")) out.dash = true;
@@ -304,6 +351,8 @@ export class Pad {
     if (tap("KeyQ")) out.cycle = -1;
     if (tap("KeyR")) out.call = true;
     if (tap("KeyV")) out.forge = true;
+    if (tap("KeyG") || tap("TouchFold")) out.fold = true;
+    if (k("KeyG") || k("TouchFold")) out.foldDown = true;
     const kt = (k("KeyX") ? 1 : 0) - (k("KeyZ") ? 1 : 0);
     if (kt !== 0) out.trim = kt;
     // NO RESTART KEY. It threw away a good long run on a single unconfirmed
@@ -400,22 +449,22 @@ export class Pad {
 export const GLYPH = {
   pad: {
     move: "L STICK", grip: "RT", dash: "A", place: "X", crown: "Y",
-    lift: "LB", cycle: "B", confirm: "START", pause: "START", depth: "D-PAD", call: "R3",
-    mute: "BACK",
+    lift: "LB", cycle: "B", confirm: "START", pause: "START", depth: "[ ]", call: "R3",
+    mute: "BACK", rise: "D-PAD", fire: "R STICK / RB", fold: "L3",
   },
   // Mouse first, because the movement this game wants is a direction WITH a
   // magnitude and a pointer gives both continuously, where WASD gives eight
   // directions at full deflection.
   keys: {
-    move: "MOUSE", grip: "L-CLICK", dash: "R-CLICK", place: "E / 1-9", crown: "C",
-    lift: "F", cycle: "Q", confirm: "SPACE", pause: "ESC / P", depth: "WHEEL", call: "R",
-    mute: "M",
+    move: "MOUSE / WASD", grip: "L-CLICK", dash: "R-CLICK", place: "E / 1-9", crown: "C",
+    lift: "F", cycle: "Q", confirm: "SPACE", pause: "ESC / P", depth: "[ ]", call: "R",
+    mute: "M", rise: "WHEEL / PGUP PGDN", fire: "ARROWS / L / M-CLICK", fold: "G",
   },
   // The names printed on app/touch.ts's own buttons, so a prompt names the
   // thing under your thumb.
   touch: {
     move: "STICK", grip: "GRIP", dash: "BURST", place: "BUILD", crown: "THRONE",
-    lift: "LIFT", cycle: "NEXT", confirm: "TAP", pause: "II", depth: "▲ ▼", call: "CALL",
-    mute: "♪",
+    lift: "LIFT", cycle: "NEXT", confirm: "TAP", pause: "II", depth: "—", call: "CALL",
+    mute: "♪", rise: "RISE / SINK", fire: "FIRE", fold: "FOLD",
   },
 } as const;

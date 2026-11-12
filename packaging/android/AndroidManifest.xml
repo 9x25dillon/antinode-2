@@ -11,7 +11,7 @@
   onBackPressed being called, and that is how the back gesture pauses a run.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.k1ll.antinode">
+    package="com.k1ll.antinode2">
 
     <!-- A short buzz under the thumb when an on-screen button is pressed. -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -20,7 +20,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
-        android:label="Antinode"
+        android:label="Antinode II"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:appCategory="game"

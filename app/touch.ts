@@ -31,15 +31,19 @@ const FACE: readonly Spec[] = [
   { label: "BURST", code: "KeyK", cls: "a", hint: "Burst; into an arm, it throws it back" },
 ];
 
-/** Shoulder row and the menu row. */
+/** Shoulder row and the menu row. ANTINODE II adds FIRE, held, beside the
+ *  diamond: it throws along wherever the stick is pointing. */
 const EXTRA: readonly Spec[] = [
   { label: "LIFT", code: "KeyF", cls: "lb", hint: "Tap to lift a building, hold to leave a lure" },
   { label: "CALL", code: "KeyR", cls: "r3", hint: "Call your companion" },
+  { label: "FIRE", code: "TouchFire", cls: "fire", hint: "Hold to throw what you hold, along the stick" },
+  { label: "FOLD", code: "TouchFold", cls: "fold", hint: "Tap: string the selected cell on a chain. Hold: let the chain go to fold" },
 ];
-/** Top corners: the channel's harmonic on the left, stopping and the forge on the right. */
+/** Top corners: changing plane on the left, stopping and the forge on the right.
+ *  ANTINODE II: these were the whole-channel retune; they move only you now. */
 const MENU_LEFT: readonly Spec[] = [
-  { label: "▲", code: "TouchDepthUp", cls: "depth", hint: "Retune the channel up a harmonic" },
-  { label: "▼", code: "TouchDepthDown", cls: "depth", hint: "Retune the channel down a harmonic" },
+  { label: "RISE", code: "TouchRise", cls: "depth", hint: "Rise to the plane above" },
+  { label: "SINK", code: "TouchSink", cls: "depth", hint: "Sink to the plane below" },
 ];
 /** Expeditions only: nudges the cross-phase, held like the keys it stands in for. */
 const TRIM: readonly Spec[] = [
@@ -80,6 +84,11 @@ const STYLE = `
   #touch .face .a { left:calc(var(--b) * 0.8); bottom:0; border-color:rgba(160,255,214,0.75); }
   #touch .grip { right:calc(var(--b) * 0.7); bottom:calc(var(--b) * 2.6 + 18px);
     width:calc(var(--b) * 1.2); height:calc(var(--b) * 1.2); border-color:rgba(255,140,190,0.85); }
+  #touch .fire { right:calc(var(--b) * 1.95 + 8px); bottom:calc(var(--b) * 2.6 + 20px);
+    width:calc(var(--b) * 1.15); height:calc(var(--b) * 1.15); border-color:rgba(255,230,140,0.9);
+    font-size:calc(var(--b) * 0.18); }
+  #touch .fold { left:8px; top:calc(var(--b) * 1.45 + 24px); height:calc(var(--b) * 0.7); border-radius:10px;
+    border-color:rgba(255,201,74,0.8); }
   #touch .grip.latched { background:rgba(255,140,190,0.5); color:#05070e; }
   #touch .lb { left:8px; top:calc(var(--b) * 0.75 + 16px); height:calc(var(--b) * 0.7); border-radius:10px; }
   #touch .r3 { right:8px; top:calc(var(--b) * 0.75 + 16px); height:calc(var(--b) * 0.7); border-radius:10px; }

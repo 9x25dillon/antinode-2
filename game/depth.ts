@@ -119,6 +119,13 @@ export function together(a: number, b: number): boolean {
  * else here does — as a consequence of what somebody crowned.
  */
 export function modeFor(mass: number, aeon: number): number {
-  if (aeon <= 1) return 1;
-  return Math.max(1, Math.min(MAX_MODE, 1 + Math.floor(mass / 14) + Math.floor(aeon / 3)));
+  if (aeon <= 1) return FIRST_MODE;
+  return Math.max(FIRST_MODE, Math.min(MAX_MODE, 1 + Math.floor(mass / 14) + Math.floor(aeon / 3)));
 }
+
+/**
+ * ANTINODE II: every world is a stack. Antinode's first water was flat and depth
+ * arrived later; the sequel is built on travelling between planes, so the first
+ * world is already driven at its third harmonic. See game/strata.ts.
+ */
+export const FIRST_MODE = 3;

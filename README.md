@@ -1,12 +1,12 @@
-# Antinode
+# Antinode II
 
-A physics survival game: you are a pair of crossed standing waves, and every force is the Gor'kov radiation potential, computed live.
+The sequel to Antinode. You are still a pair of crossed standing waves, and every force is still the Gor'kov radiation potential, computed live. New in II: every layer of the channel is its own arena you can travel between at will, and you can fire what you hold.
 
-Private source for the paid Google Play release. Package: `com.k1ll.antinode`.
+Private source. Package: `com.k1ll.antinode2` (Antinode 1 is `com.k1ll.antinode` and lives in `~/antinode`; this repo never touches it).
 
     npm install
     npm test
     npm run typecheck
-    npm run android   # dist/antinode-<version>-<code>.aab, signed with the upload key
+    npm run build     # app/antinode.html, the playable single file
 
-The upload key lives outside this repo in `~/.config/antinode/`. Never commit it, and keep the encrypted backup current.
+Design notes for the sequel are in `docs/SEQUEL.md`.

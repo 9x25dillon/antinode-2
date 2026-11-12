@@ -107,6 +107,34 @@ export class Sfx {
     this.tone(up ? 587 : 196, 0.09, "triangle", 0.026, undefined, 0.045);
   }
 
+  /** Antinode II: a phase jump throwing what you held. Short and bright, because
+   *  it happens several times a second when you are firing. */
+  fling(): void { this.tone(740, 0.04, "square", 0.014, 520); }
+
+  /** A cell strung on the chain: a step up the scale per bead. */
+  chain(k: number): void { this.tone(330 * Math.pow(2, k / 12 * 2), 0.06, "triangle", 0.03); }
+
+  /** A chain let go into the water. */
+  fold(): void { this.tone(220, 0.2, "sine", 0.04, 330); }
+
+  /** A chain closing into a ring. Five-fold gets the open fifth on top. */
+  folded(k: number): void {
+    const base = 262 * Math.pow(2, (k - 3) * 2 / 12);
+    this.tone(base, 0.18, "triangle", 0.04, undefined, 0);
+    this.tone(base * 1.25, 0.2, "triangle", 0.035, undefined, 0.08);
+    if (k === 5) this.tone(base * 1.5, 0.3, "triangle", 0.035, undefined, 0.16);
+  }
+
+  /** A shell closing: a chord that spreads. Life gets a longer one. */
+  shell(life: boolean): void {
+    const root = life ? 196 : 262;
+    const notes = life ? [1, 1.25, 1.5, 2, 2.5, 3] : [1, 1.25, 1.5, 2];
+    notes.forEach((r, i) => this.tone(root * r, life ? 1.4 : 0.7, "sine", 0.04, undefined, i * 0.09));
+  }
+
+  /** A shot landing on a hunter. */
+  shotHit(): void { this.tone(260, 0.07, "triangle", 0.03, 140); this.noise(0.04, 0.02); }
+
   /** The burst. A short fall with air behind it — the reservoir emptying. */
   dash(): void {
     this.tone(520, 0.13, "triangle", 0.036, 180);

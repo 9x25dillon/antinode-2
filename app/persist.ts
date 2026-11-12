@@ -15,9 +15,9 @@ import { type SaveHeader, SaveError, migrate } from "../game/save.js";
 
 /** The run. Versioned inside the text, not in the key: a key per version would
  *  strand an old save where a newer build cannot find it to refuse it. */
-export const RUN_KEY = "antinode.run";
+export const RUN_KEY = "antinode2.run";
 /** Best score and deepest aeon, which outlive every run. */
-export const PROFILE_KEY = "antinode.profile";
+export const PROFILE_KEY = "antinode2.profile";
 
 export interface Profile { best: number; deepest: number }
 

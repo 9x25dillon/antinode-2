@@ -1,0 +1,122 @@
+# Antinode II — design notes
+
+Antinode II is the sequel to Antinode (`~/antinode`, `com.k1ll.antinode`). It starts from Antinode's source and keeps its one rule: **nothing moves but the sound field, and nothing dies except by being held.** Every feature below is built inside that rule.
+
+## Inspiration, and the line we don't cross
+
+The owner asked for the feel of **flOw** and **Geometry Wars**, and of fast, beautiful top-down open-world games in general. We borrow *mechanics and feel*, never content:
+
+- **From flOw:** sinking and rising between depths that each hold their own life; an organism whose body grows from what it does; a calm that turns into a hunt.
+- **From Geometry Wars:** twin-stick firing (move with one stick, shoot with the other); fast, readable fights; bright bursts when things come apart.
+- **Never:** their names, creatures, art, music, level layouts or overall look. Antinode II's look comes from its own physics: the pressure lattice, contrast colours (node = cyan, antinode = pink), standing-wave rings.
+
+## What the game is about
+
+*Told by the owner, 2026-11-11.* You are a sound wave that has become conscious, and you're building the universe. You start with geometry, build proteins out of it, fold them, and keep folding until you can make organisms, and so on upward. That's why the game rests on crystallographic maths: making Platonic geometry out of interactions is the fun of it.
+
+### The ladder (built in slice 2: `src/platonic.ts`, `game/protein.ts`, `app/life.ts`)
+
+Each rung is something the existing maths already knows how to say:
+
+1. **Geometry.** Motifs bind into point groups, as in Antinode 1. The Platonic solids are the top of this rung: the tetrahedron (group 23) and the cube and octahedron (group 432) are crystallographic, so a crystal can be built from them.
+2. **Crystals.** Cells sit on a lattice and join into bodies (`game/body.ts`). Of the 32 point groups, only the 11 chiral ones are allowed, because a chiral world can't build mirror images (`src/sohncke.ts`).
+3. **Proteins.** Chains of chiral cells. A protein is a crystal's unit cell that has learned to be a string.
+4. **Folding.** A chain folds into a shape. Its shape is a point group again, but now one that crystals are **forbidden** to have.
+5. **The icosahedron, where life starts.** A crystal can never have five-fold symmetry (the crystallographic restriction), so the dodecahedron and icosahedron (group 532) can't be built as a crystal. Proteins can build them: virus shells are icosahedral, made of 60 copies of one folded protein. So the last Platonic solid is the threshold between chemistry and life, and only folded proteins can cross it.
+6. **Organisms.** Shells that carry instructions, then cells, then bodies. The player's own body evolves the same way (slice 4).
+
+## Roadmap
+
+| Slice | What | State |
+|---|---|---|
+| 1 | Planes as separate waters; travel between them alone; firing what you hold | **Built** |
+| 1b | Make it drastic: much stronger shots that pierce, diving dodges everything, landing releases a cavitation shockwave; water graphics (`app/water.ts`) | **Built** |
+| 2 | **The ladder from crystal to life:** chains, folding, Platonic shells, the icosahedral capsid. Finished shells defend their plane like towers; the capsid replicates | **Built** |
+| 2 | Defense towers (each of the 11 crystal cells drives its own small field) and several bosses you build per level, one throne per plane | Next |
+| 3 | Super structures: crystals stacked through planes (pillars, waveguides, walls that sound can't pass) | Later |
+| 4 | Body evolution from play: the body grows from `run.habits` (shots, hops, building, hits taken) instead of picking cards | Later; the counters are already recorded |
+| — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
+| — | Tune pace on a real phone (Pixel): shot speed, fire rate, vesicle cost, motif budget | Open |
+
+## Slice 1, as built
+
+### Planes are different waters — `game/strata.ts`
+A driven channel can hold a *stack* of liquids and keep them from mixing. That's real ("acoustic relocation of inhomogeneous fluids"). Plane 0, the floor, is the world's own water. Each plane above is lighter and softer by one step (`STRATUM_RHO` 36 kg/m³, `STRATUM_C` 110 m/s). Since everything in the game depends on the sign of a contrast factor against the local water, a hunter that's harmless on one plane can come straight for you on another.
+
+Every world is a stack from the start: `FIRST_MODE = 3` planes (in `game/depth.ts`). Motif `density` counts per plane, and the total is capped at `MAX_SUSPENSION` (900) to protect phone frame rate. 1,900 motifs cost about 3.6 ms/frame on the desktop; phones are slower. As a result, a fully opened stack is thinner per plane than Antinode 1's flat channel.
+
+### Changing plane alone — `game/vesicle.ts`
+Your body fills a gas vesicle, its contrast flips negative, and it's pushed to the antinode between planes. When the vesicle collapses, the next plane takes you. It costs 12 stamina, takes 0.5 s, and needs 0.3 s to rebuild. While you're between planes you're on no plane (`run.layer = -1`): nothing on any plane can touch you, and you can't hold, build or fire. Only you move. The old whole-channel retune (`retuneChannel`) still exists.
+
+### Firing what you hold — `game/fling.ts`
+A half-period phase jump turns every node into a hill. Anything sitting on a node near you (within 70 µm, on your plane) is thrown. A shot leaves at up to 1.5 mm/s and slows with a 0.42 s decay, so its range is about 0.6 mm. Nothing flies forever. A hit pins a hunter (`pinned` adds to `held`), breaks a coil in progress, and enough pins take the hunter apart. The king is big enough to stand in every plane, so shots hit it from any plane. **Holding FIRE also grips**, so one button gathers and throws.
+
+### Controls
+| | Keyboard / mouse | Gamepad | Touch |
+|---|---|---|---|
+| Fire | Arrow keys (aim), L or middle-click (along your heading) | Right stick (twin-stick), RB | FIRE (held) |
+| Rise / sink | Wheel, Page Up / Page Down | D-pad up / down | RISE / SINK |
+| Retune whole channel | `[` `]`, Shift + wheel | — | — |
+
+Grip moved off RB, so RT alone grips. During an Expedition the right stick still trims the cross-phase, and RB fires.
+
+### Saving
+Unchanged mechanism (`game/save.ts`, `app/persist.ts`): the run autosaves on a timer, on pause, at each new world, and when the tab is hidden. Every new field (transit, shots, cooldowns, habits) is plain data and is saved with the run. The save slot is `antinode2.run` (schema `antinode2.save`), so it can never overwrite an Antinode 1 run.
+
+## Slice 1b, as built: more drastic
+
+The owner died in round two of slice 1 and asked for the additions to feel far stronger.
+
+- **Shots** (`fling.ts`): speed 2.4 mm/s (was 1.5), decay 0.5 s, so the range is about 1.2 mm. One shot every 0.075 s. A hit adds 0.9 s of hold, so most hunters die in two hits and a mote in one. A hit shoves the hunter 14 µm. A shot that destroys something keeps going at 70% speed (piercing). It does 35% of a riposte to the king. A **pinned hunter can't coil or strike** until the pin wears off (0.35 s per second).
+- **The dive dodges everything** (`run.ts` `contact`): between planes nothing can hurt you, not even the king's volleys, which pass through the gap.
+- **Landing is an attack** (`vesicle.ts` `cavitate`): the vesicle collapses on landing (inertial cavitation) and sends a shockwave across the new plane. Hunters within 110 µm are thrown outward, lose any strike in progress, and are pinned for up to 0.9 s. Weakened ones die. The move is cheaper (10 stamina, 0.45 s, 0.25 s recovery).
+- **Water graphics** (`app/water.ts`, decoration only, never changes the rules):
+  - each plane has its own colour (deep blue floor, teal middle, pale aqua top), lit from where you are
+  - a crawling net of caustic light, and floating particles at three depths drifting with the current
+  - ripples with a bright crest and dark trough from every throw, hit, kill and landing, plus a wake behind you
+  - wavefronts leaving your body all the time, because you are a sound wave
+  - the bubble that carries you, with its highlight and a trail of small bubbles
+  - landing: the camera breathes in while you travel and punches on landing, the screen washes with the new water's colour, and the plane's name appears large
+- **Cost:** about +5 ms per frame in a software-rendered browser (15.7 ms against Antinode 1's 10.7). The caustics and water colour are painted at a third of full size and stretched once. On real devices canvases are drawn by the GPU, but still measure on the Pixel.
+
+## Slice 2, as built: from crystal to life
+
+**The maths** (`src/platonic.ts`, tested in `test/platonic.test.ts`):
+- **The crystallographic restriction, computed.** An n-fold rotation can keep a lattice only if 2cos(2π/n) is a whole number. That holds for n = 1, 2, 3, 4 and 6 and nothing else. The test checks every rotation in all 32 crystal point groups against it.
+- **The three Platonic rotation groups** T, O and I are generated by the existing group-closing code in `symmetry.ts`. Their sizes are 12, 24 and 60. The icosahedral group I contains five-fold rotations, which a lattice can't have.
+- **Capsomer sites are computed, not listed.** They're where one axis lands under every rotation of the group, and that set *is* the solid's corners: 4, 6 and 12 vertices, with 6, 12 and 30 edges. The test also checks Euler's formula (V − E + F = 2).
+- **Rings that can't close a shell, and why:** dimers have no corner; hexamers tile flat (closing any shell needs exactly 12 pentagons, by Euler).
+
+**The game** (`game/protein.ts`):
+
+| Rung | How you get there |
+|---|---|
+| GEOMETRY | Start of the run |
+| CRYSTAL | Your first cell |
+| PROTEIN | **FOLD** (tap): string the selected rack cell onto the chain you're carrying. All cells must be the same kind, up to 6. **FOLD** (hold 0.4 s): release the chain onto the nearest node your hand holds |
+| FOLD | Grip the chain for 2.2 s and it closes into a ring of k. Released, it slowly unfolds. Your gripping hand acts as the chaperone (anything within 70 µm of your trap counts as held) |
+| SHELL | Bring identical rings together in your grip. 4 trimers make a tetrahedral cage (12 cells), 6 tetramers an octahedral cage (24 cells) |
+| LIFE | 12 pentamers make the **icosahedral capsid (60 cells)**: the full-screen moment |
+
+- **Finished shells sing:** they fire at the nearest hunter on their own plane within 260 µm, every 1.1 s (T), 0.8 s (O) or 0.45 s (I). These are the towers from the original wishlist.
+- **The capsid replicates:** every 18 s, a copy of its subunit cell appears in your rack. That's life.
+- **Shells carry over** into the next world.
+- **Refusals are explained** in-game: a ring of a different size, a different cell, too many pieces, a dimer, a hexamer.
+
+**Controls:** FOLD is G on keyboard, L3 on gamepad (in an Expedition L3 stays the forge), and a FOLD button on touch.
+
+**Saving:** the save format went from version 1 to 2. Older saves are migrated on load (no proteins yet, rung set from whether you had made cells). The save check also refuses proteins that name a cell type that doesn't exist.
+
+**What it looks like** (`app/life.ts`):
+- beads on a string that curl into a ring as the chain folds
+- shells as slowly turning 3D wireframes, with a k-gon on each filled corner
+- five-fold always drawn in gold
+- the ladder along the bottom of the HUD
+- a big moment for each new rung and each shell closing; LIFE gets a giant golden icosahedron over the darkened water
+
+**Not tuned yet:** an icosahedron costs 60 cells, so it's a late-run goal. Whether that's the right pace needs play.
+
+### Tests
+- `test/sequel.test.ts`: the new rules, including an exact save-and-restore mid-hop with shots in the air.
+- `test/sequel.browser.mjs`: rise, sink and fire on a phone and a desktop in a real browser, and that pausing saves them.
+- Six Antinode 1 tests assumed a flat first world. Each was updated in place, with a comment saying why.

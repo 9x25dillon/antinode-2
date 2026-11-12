@@ -71,7 +71,7 @@ async function tapCanvasTop(page) {
   await page.locator("#touch .menu .pause").tap();
   await page.waitForTimeout(100);
   check(await state(page, () => window.drifter.paused), "II stops the world");
-  const kept = await state(page, () => ({ t: window.drifter.state.t, text: localStorage.getItem("antinode.run") }));
+  const kept = await state(page, () => ({ t: window.drifter.state.t, text: localStorage.getItem("antinode2.run") }));
   check(typeof kept.text === "string" && kept.text.length > 10000, `stopping kept the run (${kept.text?.length} characters)`);
   await page.screenshot({ path: join(shots, "phone-paused.png") });
 

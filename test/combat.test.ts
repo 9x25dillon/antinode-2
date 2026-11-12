@@ -323,7 +323,10 @@ test("a Strider darts at a hunter, holds it until it comes apart, and it cannot 
   e.layer = run.layer;
   run.entities = [e];
   let held = false;
-  for (let i = 0; i < 60 * 3 && run.entities.length; i++) {
+  // Beasts only: the water's own co-flow keeps carrying motifs in meanwhile, and
+  // over three planes it carries three times as many.
+  const hunters = () => run.entities.filter((x) => x.faction === "beast").length;
+  for (let i = 0; i < 60 * 3 && hunters(); i++) {
     step(run, IDLE, DT);
     if ((e.seized ?? 0) > 0) {
       held = true;
@@ -331,7 +334,7 @@ test("a Strider darts at a hunter, holds it until it comes apart, and it cannot 
     }
   }
   assert.ok(held, "it took hold");
-  assert.equal(run.entities.length, 0, "and it came apart");
+  assert.equal(hunters(), 0, "and it came apart");
   assert.equal(run.fray.stats.held, 1);
   assert.equal(run.integrity, MAX_INTEGRITY, "the strike it was winding never landed");
 });

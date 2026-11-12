@@ -48,12 +48,21 @@ import {
   autonomous, growable, limbsOf, seatedGroup, snap, symbolOf, walkSpeed,
 } from "../game/body.js";
 import { CHANNEL_HEIGHT, MAX_MODE, modeFrequency, planes, together } from "../game/depth.js";
+import { TRANSIT_TIME, rise, transitProgress } from "../game/vesicle.js";
+import { FLING_LIFE } from "../game/fling.js";
+import { stratumName } from "../game/strata.js";
 import { STREAMS, mediumAt, streamBand, streamName } from "../game/streams.js";
 import {
   type Feature, CHIP, CHANNEL_W, EDGE_STANDOFF_FRAC, PLATES, chipFlow, featureName,
   flowAt, nearestFeature,
 } from "../game/run.js";
 import { type Particle } from "../src/gorkov.js";
+import { Water, planeTint } from "./water.js";
+import {
+  type Moment, drawAssemblies, drawChainInHand, drawLadder, drawMoment, momentFor, momentForShell,
+} from "./life.js";
+import { addToChain, releaseChain } from "../game/protein.js";
+import { SHELLS, shellFor } from "../src/platonic.js";
 import { YOU } from "../game/pilot.js";
 import { contrastFactor } from "../src/gorkov.js";
 import { DASH_COOL, DASH_TIME, selfContrast } from "../game/pilot.js";
@@ -456,6 +465,8 @@ export class Game {
   private steering = false;
   private mouseGrip = false;
   private mouseDash = false;
+  /** Antinode II: the middle button, held, throws along your heading. */
+  private mouseFire = false;
   /** How long the throne button has been held, and whether it already fired. */
   private crownHeld = 0;
   private buildHeld = 0;
@@ -463,6 +474,12 @@ export class Game {
   /** How long the lift button has been held, and whether it already lured. */
   private liftHeld = 0;
   private lured = false;
+  /** Antinode II: FOLD held, and whether this hold already let the chain go. */
+  private foldHeld = 0;
+  private foldReleased = false;
+  /** The moment on screen: a new rung, a shell closing, life. */
+  private moment: Moment | null = null;
+  private moments: Moment[] = [];
   /** Which evolution card is highlighted on the birth screen. */
   private pick = 0;
   /** The stick has to come back to centre before it steps the cards again. */
@@ -575,6 +592,14 @@ export class Game {
   private queued: Lesson[] = [];
   private toast = "";
   private toastT = 0;
+  /** Antinode II: the water itself — caustics, snow, ripples, bubbles. */
+  private water = new Water();
+  /** A kick to the camera's scale, decaying: landings punch in. */
+  private zoomKick = 0;
+  /** The plane you just landed on, said large, and how long it stays. */
+  private planeTitle = "";
+  private planeSub = "";
+  private planeTitleT = 0;
 
   private last = 0;
   private running = false;
@@ -877,12 +902,14 @@ export class Game {
       this.pointer = { x: mx(this.cam.x + sx), y: mx(this.cam.y + sy) };
       this.steering = true;
       if (e.button === 0) this.mouseGrip = true;
+      if (e.button === 1) this.mouseFire = true;
       if (e.button === 2) this.mouseDash = true;
       this.canvas.setPointerCapture(e.pointerId);
     });
 
     const up = (e: PointerEvent) => {
       if (e.button === 0) this.mouseGrip = false;
+      if (e.button === 1) this.mouseFire = false;
       if (e.button === 2) this.mouseDash = false;
     };
     window.addEventListener("pointerup", up);
@@ -893,10 +920,17 @@ export class Game {
     // body sits on a node, so the only way to another height is to drive the
     // channel at a different harmonic — which moves every plane in the fluid
     // and hands every body on one to whichever new plane is nearest.
+    //
+    // ANTINODE II: the wheel moves YOU between planes (a vesicle; see
+    // game/vesicle.ts). Shift + wheel is still the whole-channel retune. A
+    // trackpad sends dozens of wheel events per swipe, so one hop per swipe:
+    // `rise` refuses while you are already between planes.
     this.canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       if (this.screen !== "play" || this.paused || this.forgeOpen) return;
-      this.retune(e.deltaY > 0 ? -1 : 1);
+      if (e.shiftKey) { this.retune(e.deltaY > 0 ? -1 : 1); return; }
+      if (Math.abs(e.deltaY) < 4) return;
+      this.wheelRise = e.deltaY > 0 ? -1 : 1;
     }, { passive: false });
   }
 
@@ -915,6 +949,8 @@ export class Game {
     if (this.mouseGrip) it.grip = true;
     if (this.mouseDash && !this.wasMouseDash) it.dash = true;
     this.wasMouseDash = this.mouseDash;
+    if (this.mouseFire) it.fireAlong = true;
+    if (this.wheelRise !== 0) { it.rise += this.wheelRise; this.wheelRise = 0; }
 
     if (!this.steering || !this.pointer) return;
     if (it.move.x !== 0 || it.move.y !== 0) return;   // the keys mean it
@@ -928,6 +964,8 @@ export class Game {
   }
 
   private wasMouseDash = false;
+  /** A wheel notch waiting for the next frame's intent. */
+  private wheelRise = 0;
 
   private static readonly CROWN_HOLD = 0.9;
   /** How long the lift button must be held before it leaves a lure instead. */
@@ -1042,6 +1080,30 @@ export class Game {
     // TAKE IT BACK UP, or hold to leave a cell singing in your place. Tap and
     // hold on one button, the same shape as building and growing an organelle,
     // because the pad has no spare face buttons left.
+    // FOLD: tap to string the selected cell on the chain in your hand, hold to
+    // let the chain go into the water — where your grip folds it.
+    if (it.foldDown) {
+      this.foldHeld += dt;
+      if (this.foldHeld >= Game.FOLD_HOLD && !this.foldReleased) {
+        this.foldReleased = true;
+        const r = releaseChain(run);
+        if (r === "none") this.say("NO CHAIN IN HAND · TAP FOLD TO STRING A CELL");
+        else if (r === "short") this.say("ONE CELL IS NOT A CHAIN · TAP FOLD AGAIN TO ADD ANOTHER");
+        else if (r === "wrong-phase") this.say("NOT NOW");
+      }
+    } else {
+      if (this.foldHeld > 0 && !this.foldReleased) {
+        const r = addToChain(run, this.selected);
+        if (r === "none") this.say("NO CELLS IN HAND · GATHER FOUR OF A KIND");
+        else if (r === "mismatch") this.say(`A CHAIN IS ONE KIND OF CELL · THIS ONE IS ${run.chain?.group}`);
+        else if (r === "full") this.say("SIX IS THE LONGEST CHAIN · HOLD FOLD TO LET IT GO");
+        else if (r === "wrong-phase") this.say("NOT NOW");
+        if (this.selected >= run.cells.length) this.selected = Math.max(0, run.cells.length - 1);
+      }
+      this.foldHeld = 0;
+      this.foldReleased = false;
+    }
+
     if (it.liftDown) {
       this.liftHeld += dt;
       if (this.liftHeld >= Game.LURE_HOLD && !this.lured) {
@@ -1068,6 +1130,7 @@ export class Game {
     // The d-pad, for a pad that works. Buttons 12 and 13 in the standard
     // mapping are up and down.
     if (it.depth !== 0) this.retune(it.depth);
+    if (it.rise !== 0) this.hop(it.rise);
 
     if (run.phase === "reign") { this.crownHeld = 0; this.crowned = false; return; }
     if (it.crownDown) {
@@ -1082,6 +1145,36 @@ export class Game {
       this.crowned = false;
     }
   }
+
+  /** Antinode II: change plane alone. Only the refusals are said here; the
+   *  move itself is drawn and heard from its events in `drain`. */
+  private hop(dir: number): void {
+    const r = rise(this.run, dir);
+    if (r === "no-plane") this.say(dir > 0 ? "THE CEILING IS A WALL" : "THE FLOOR IS A WALL");
+    else if (r === "spent") this.say("NOT ENOUGH DRIVE TO FILL A VESICLE");
+  }
+
+  /** Where to throw this frame, or nothing. A stick or the arrows give a
+   *  direction; FIRE alone throws along the left stick, or where you last went. */
+  private aimOf(it: Intent): { x: number; y: number } | undefined {
+    if (it.fire) return it.fire;
+    if (!it.fireAlong) return undefined;
+    if (it.move.x !== 0 || it.move.y !== 0) return it.move;
+    const h = this.run.you.heading;
+    return { x: Math.cos(h), y: Math.sin(h) };
+  }
+
+  /** The plane the eye is on: fractional while a vesicle is carrying you. */
+  private viewPlane(): number {
+    const tr = this.run.transit;
+    if (!tr) return this.run.layer;
+    const f = transitProgress(this.run);
+    const ease = f * f * (3 - 2 * f);
+    return tr.from + (tr.to - tr.from) * ease;
+  }
+
+  /** Seconds FOLD must be held to let the chain go rather than add to it. */
+  static readonly FOLD_HOLD = 0.4;
 
   private retune(step: number): void {
     const run = this.run;
@@ -1270,8 +1363,8 @@ export class Game {
       if (this.paused) this.save();
     }
     const G = this.glyph();
-    const legend = `${G.move} move · ${G.grip} grip · ${G.dash} dash / catch · ${G.place} build / hold: mitochondrion`
-      + ` · ${G.lift} lift / hold: lure · ${G.crown} feed / crown / tame · ${G.call} call ally · ${G.pause} pause` + (run.resonance ? " · V / L3 forge · R-stick / Z X trim cross-phase" : "");
+    const legend = `${G.move} move · ${G.fire} fire · ${G.rise} rise / sink · ${G.fold} fold · ${G.grip} grip · ${G.dash} dash / catch · ${G.place} build / hold: mitochondrion`
+      + ` · ${G.lift} lift / hold: lure · ${G.crown} feed / crown / tame · ${G.call} call ally · ${G.pause} pause` + (run.resonance ? " · V / L3 forge · R-stick / Z X trim cross-phase (fire with RB)" : "");
     if (legend !== this.controlLegend) {
       this.controlLegend = legend;
       const controls = document.getElementById("controls");
@@ -1309,7 +1402,10 @@ export class Game {
     if (gripping && !this.wasGrip) this.sfx.gripOn();
     this.wasGrip = gripping;
 
-    step(run, { move: it.move, grip: it.grip, dash: it.dash, tame: it.crownDown, trim: it.trim ?? 0 }, dt);
+    step(run, {
+      move: it.move, grip: it.grip, dash: it.dash, tame: it.crownDown, trim: it.trim ?? 0,
+      fire: this.aimOf(it),
+    }, dt);
     this.drain();
     const q = run.resonance;
     if (q) {
@@ -1410,10 +1506,72 @@ export class Game {
           if (ev.cause === "volley") this.teach("riposte");
           break;
         case "kill":
-          this.burst(ev.x, ev.y, 12, warmth(beastPhi(run, ev.species)));
+          this.burst(ev.x, ev.y, 22, warmth(beastPhi(run, ev.species)));
+          this.water.ripple(px(ev.x), px(ev.y), 70, 0.7, 0.9);
+          this.water.fizz(px(ev.x), px(ev.y), 8, 110);
+          this.shake = Math.max(this.shake, 4);
           this.sfx.dissolve();
           break;
         case "merge": this.burst(ev.x, ev.y, 6, NODE); break;
+        case "chain": {
+          const shell = shellFor(ev.k);
+          this.sfx.chain(ev.k);
+          this.say(`CHAIN ${ev.k} × ${ev.group}  ·  `
+            + (shell ? `FOLDS INTO A ${ev.k === 3 ? "TRIMER" : ev.k === 4 ? "TETRAMER" : "PENTAMER"} → ${SHELLS[shell].solid}`
+              : ev.k === 6 ? "A HEXAMER · TILES FLAT, CLOSES NOTHING" : ev.k === 2 ? "A DIMER · NO CORNER" : "ADD MORE")
+            + "  ·  HOLD FOLD TO RELEASE");
+          break;
+        }
+        case "polymer":
+          this.sfx.fold();
+          this.burst(ev.x, ev.y, 10, "255,236,170");
+          this.water.ripple(px(ev.x), px(ev.y), 60, 0.6, 0.6);
+          this.say("A CHAIN IN THE WATER  ·  GRIP IT AND HOLD IT, AND IT FOLDS");
+          break;
+        case "folded": {
+          this.sfx.folded(ev.fold);
+          const x = px(ev.x), y = px(ev.y);
+          this.burst(ev.x, ev.y, 18, ev.fold === 5 ? "255,214,110" : "160,255,214");
+          this.water.ripple(x, y, 90, 0.8, 0.9);
+          this.shake = Math.max(this.shake, 4);
+          const name = ev.fold === 3 ? "TRIMER" : ev.fold === 4 ? "TETRAMER" : ev.fold === 5 ? "PENTAMER"
+            : ev.fold === 6 ? "HEXAMER" : "DIMER";
+          this.popups.push({ x: ev.x, y: ev.y - 26e-6, text: name, life: 1.6,
+            colour: ev.fold === 5 ? GOLD : "#a0ffd6", big: true });
+          if (ev.fold === 5) this.say("FIVE-FOLD  ·  THE FIRST ONE THIS WATER HAS EVER HELD  ·  NO LATTICE COULD MAKE IT");
+          else if (ev.shell) this.say(`BRING ${SHELLS[ev.shell].capsomers} OF THESE TOGETHER IN YOUR GRIP → ${SHELLS[ev.shell].solid}`);
+          break;
+        }
+        case "assembled":
+          this.sfx.capture(ev.n);
+          this.water.ripple(px(ev.x), px(ev.y), 70, 0.6, 0.7);
+          this.popups.push({ x: ev.x, y: ev.y - 30e-6, text: `${ev.n} / ${ev.of}`, life: 1.2, colour: "#ffffff", big: true });
+          break;
+        case "shell": {
+          this.sfx.shell(ev.shell === "I");
+          const x = px(ev.x), y = px(ev.y);
+          this.water.ripple(x, y, 260, 1.4, 1);
+          this.water.ripple(x, y, 150, 1.0, 0.8);
+          this.water.fizz(x, y, 40, 180);
+          this.burst(ev.x, ev.y, 40, ev.shell === "I" ? "255,214,110" : "160,255,214");
+          this.flash = 1; this.flashRed = false;
+          this.shake = Math.max(this.shake, 9);
+          this.hitstop = Math.max(this.hitstop, 0.12);
+          this.moments.push(momentForShell(ev.shell));
+          break;
+        }
+        case "sing":
+          this.ring(ev.x, ev.y, 6, 30, 0.3, ev.shell === "I" ? "255,214,110" : "160,255,214");
+          break;
+        case "replicated":
+          this.sfx.capture(4);
+          this.water.ripple(px(ev.x), px(ev.y), 120, 1.0, 0.8);
+          this.popups.push({ x: ev.x, y: ev.y - 34e-6, text: `+1 ${ev.group} · IT MADE MORE OF ITSELF`, life: 2, colour: GOLD, big: true });
+          break;
+        case "epoch":
+          this.moments.push(momentFor(ev.rung));
+          if (ev.rung >= 2) this.sfx.shell(ev.rung === 5);
+          break;
         case "refuse":
           // One run reported six hundred and eight of these. The rule is worth
           // saying; saying it every second and a half is not teaching, it is
@@ -1663,6 +1821,62 @@ export class Game {
         case "aiming":
           this.sfx.aiming();
           break;
+        case "inflate": {
+          // The vesicle filling: a bright ring that opens, and the bare fifth
+          // the retune uses, because it is the same act done to one body.
+          this.sfx.invert(ev.to > ev.from);
+          this.ring(run.you.x, run.you.y, 4, 70, TRANSIT_TIME, "255,255,255");
+          const x = px(run.you.x), y = px(run.you.y);
+          this.water.ripple(x, y, 90, 0.7, 0.8);
+          this.water.fizz(x, y, 18, 90);
+          this.shake = Math.max(this.shake, 3);
+          break;
+        }
+        case "landed": {
+          this.sfx.thump();
+          const x = px(ev.x), y = px(ev.y);
+          this.ring(ev.x, ev.y, 30, 4, 0.35, JADE);
+          this.burst(ev.x, ev.y, 18, JADE);
+          this.water.ripple(x, y, 210, 1.1, 1);
+          this.water.ripple(x, y, 110, 0.75, 0.7);
+          this.water.fizz(x, y, 30, 160);
+          this.water.arrive(planeTint(ev.layer, run.world.mode));
+          this.zoomKick = 0.05;
+          this.shake = Math.max(this.shake, 7);
+          this.hitstop = Math.max(this.hitstop, 0.05);
+          this.planeTitle = `PLANE ${ev.layer + 1} OF ${run.world.mode}`;
+          this.planeSub = stratumName(ev.layer, run.world.mode);
+          this.planeTitleT = 1.8;
+          break;
+        }
+        case "cavitate":
+          if (ev.caught > 0) {
+            this.burst(ev.x, ev.y, 10 + ev.caught * 6, "255,255,255");
+            this.flash = Math.max(this.flash, 0.5); this.flashRed = false;
+            this.popups.push({ x: ev.x, y: ev.y - 30e-6, text: `CAVITATION ×${ev.caught}`, life: 1.2, colour: "#ffffff", big: true });
+          }
+          break;
+        case "fling": {
+          this.sfx.fling();
+          this.ring(ev.x, ev.y, 3, 14, 0.14, "255,240,170");
+          this.water.ripple(px(ev.x), px(ev.y), 22, 0.3, 0.35);
+          this.shake = Math.max(this.shake, 1.2);
+          break;
+        }
+        case "shot-hit":
+          this.sfx.shotHit();
+          this.burst(ev.x, ev.y, 12, "255,230,140");
+          this.water.ripple(px(ev.x), px(ev.y), 46, 0.5, 0.7);
+          this.water.fizz(px(ev.x), px(ev.y), 5, 70);
+          this.hitstop = Math.max(this.hitstop, 0.03);
+          this.shake = Math.max(this.shake, 3);
+          break;
+        case "shot-king":
+          this.sfx.riposteHit();
+          this.burst(ev.x, ev.y, 18, "255,201,74");
+          this.water.ripple(px(ev.x), px(ev.y), 80, 0.6, 0.9);
+          this.shake = Math.max(this.shake, 5);
+          break;
         case "dash":
           this.teach("burst");
           this.sfx.dash();
@@ -1684,6 +1898,20 @@ export class Game {
   }
 
   private decay(dt: number): void {
+    {
+      const run = this.run;
+      const view = { x: this.cam.x, y: this.cam.y, w: VIEW_W, h: VIEW_H };
+      this.water.step(dt, view, (x, y) => {
+        const c = currentAt(run, mx(x), mx(y));
+        return { x: px(c.x), y: px(c.y) };
+      }, { x: px(run.you.x), y: px(run.you.y), speed: px(Math.hypot(run.you.vx, run.you.vy)) });
+      if (this.zoomKick > 0) this.zoomKick = Math.max(0, this.zoomKick - dt * 0.18);
+      if (this.planeTitleT > 0) this.planeTitleT -= dt;
+      if (this.moment && !this.paused) {
+        this.moment.life -= dt;
+        if (this.moment.life <= 0) this.moment = null;
+      }
+    }
     for (const s of this.sparks) {
       s.x += s.vx * dt; s.y += s.vy * dt;
       s.vx *= 1 - 2.6 * dt; s.vy *= 1 - 2.6 * dt;
@@ -1784,7 +2012,24 @@ export class Game {
     if (this.shake > 0) {
       g.translate((Math.random() * 2 - 1) * this.shake, (Math.random() * 2 - 1) * this.shake);
     }
+    // ANTINODE II: the camera breathes in while a vesicle carries you between
+    // planes, and punches on landing. Scaled about the middle of the view.
+    const zoom = 1 + 0.09 * Math.sin(Math.PI * transitProgress(this.run)) + this.zoomKick;
+    if (zoom !== 1) {
+      g.translate(VIEW_W / 2, VIEW_H / 2);
+      g.scale(zoom, zoom);
+      g.translate(-VIEW_W / 2, -VIEW_H / 2);
+    }
     g.translate(-Math.round(this.cam.x), -Math.round(this.cam.y));
+    {
+      const run = this.run;
+      const lit = run.wave.maxAmplitude > 0 ? run.wave.amplitude / run.wave.maxAmplitude : 0;
+      this.water.drawUnder(g,
+        { x: this.cam.x - 60, y: this.cam.y - 60, w: VIEW_W + 120, h: VIEW_H + 120 },
+        { x: px(b.x), y: px(b.y), w: px(b.w), h: px(b.h) },
+        planeTint(this.viewPlane(), run.world.mode),
+        { x: px(run.you.x), y: px(run.you.y) }, Math.min(1, lit));
+    }
     this.drawWalls();
     this.drawCurrent();
     this.drawChip();
@@ -1800,14 +2045,25 @@ export class Game {
     this.drawThrone();
     this.drawTrails();
     this.drawEntities();
+    drawAssemblies(g, this.run, this.viewPlane(), this.t);
     this.drawSovereign();
     this.drawGambits();
     this.drawBolts();
+    this.drawShots();
     this.drawSparks();
     this.drawRings();
     this.drawCompanion();
     this.drawLure();
+    {
+      const w = this.run.wave;
+      const lit = Math.min(1, w.maxAmplitude > 0 ? w.amplitude / w.maxAmplitude : 0);
+      this.water.drawEmission(g, px(this.run.you.x), px(this.run.you.y), lit,
+        w.spent ? "255,70,100" : warmth(selfContrast(this.run.you, w)));
+    }
+    drawChainInHand(g, this.run, this.t);
     this.drawYou();
+    this.drawVesicle();
+    this.water.drawOver(g);
     this.drawPopups();
     g.restore();
 
@@ -1829,6 +2085,13 @@ export class Game {
     if (!this.paused) this.drawCard();
     if (this.forgeOpen && this.screen === "play") this.drawForge();
 
+    this.water.drawWash(g, VIEW_W, VIEW_H);
+    this.drawPlaneTitle();
+    if (this.screen === "play" || this.screen === "birth") {
+      drawLadder(g, this.run.epoch, VIEW_W, VIEW_H, this.t);
+      if (!this.moment && this.moments.length) this.moment = this.moments.shift() ?? null;
+      if (this.moment) drawMoment(g, this.moment, VIEW_W, VIEW_H, this.t);
+    }
     if (this.flash > 0) {
       g.fillStyle = this.flashRed
         ? `rgba(255,60,90,${(this.flash * 0.42).toFixed(3)})`
@@ -3258,12 +3521,14 @@ export class Game {
 
   private drawEntities(): void {
     const g = this.ctx;
-    const here = this.run.layer;
+    // Fractional while you are between planes, so the plane you are leaving
+    // fades out as the one you are falling into comes up through the water.
+    const here = this.viewPlane();
     for (const e of this.run.entities) {
       if (!this.onCamera(e.x, e.y)) continue;
       const p = particleOf(e);
       const x = px(e.x), y = px(e.y);
-      const rgb = warmth(contrastFactor(p, waterAt(this.run, e.y)));
+      const rgb = warmth(contrastFactor(p, waterAt(this.run, e.y, e.layer)));
 
       // ANOTHER PLANE IS ANOTHER PLACE. Tens of microns of water in z, which is
       // further than anything here can reach, so it is drawn as something seen
@@ -3695,6 +3960,39 @@ export class Game {
     }
   }
 
+  /**
+   * Antinode II: what you threw. A hot head and a tail as long as the speed,
+   * so a shot reads as a streak while it is fast and shrinks to a dot as the
+   * push decays. Shots on another plane than the eye's are drawn faint, like
+   * everything else seen through the fluid.
+   */
+  private drawShots(): void {
+    const g = this.ctx;
+    const here = this.viewPlane();
+    g.lineCap = "round";
+    for (const s of this.run.shots) {
+      if (!this.onCamera(s.x, s.y, 60)) continue;
+      const x = px(s.x), y = px(s.y);
+      const near = Math.max(0.15, 1 - Math.abs(s.layer - here) * 0.8);
+      const a = Math.min(1, s.life / (FLING_LIFE * 0.3)) * near;
+      const tail = 0.09;
+      // a halo in the water around the hot body, added rather than painted
+      g.globalCompositeOperation = "lighter";
+      g.fillStyle = `rgba(255,190,90,${(a * 0.22).toFixed(3)})`;
+      g.beginPath(); g.arc(x, y, 10 + px(s.radius), 0, Math.PI * 2); g.fill();
+      g.globalCompositeOperation = "source-over";
+      g.strokeStyle = `rgba(255,214,110,${(a * 0.65).toFixed(2)})`;
+      g.lineWidth = 3 + px(s.radius) * 0.6;
+      g.beginPath();
+      g.moveTo(x - px(s.vx) * tail, y - px(s.vy) * tail);
+      g.lineTo(x, y);
+      g.stroke();
+      g.fillStyle = `rgba(255,248,220,${a.toFixed(2)})`;
+      g.beginPath(); g.arc(x, y, Math.max(2, px(s.radius) * 0.7), 0, Math.PI * 2); g.fill();
+    }
+    g.lineCap = "butt";
+  }
+
   private drawSparks(): void {
     const g = this.ctx;
     for (const s of this.sparks) {
@@ -3724,6 +4022,50 @@ export class Game {
    * the node you are falling toward — the single most useful thing on the
    * screen, because it is what steering actually IS.
    */
+  /** Antinode II: the plane you landed on, large, fading. Screen space. */
+  private drawPlaneTitle(): void {
+    if (this.planeTitleT <= 0 || this.screen !== "play") return;
+    const g = this.ctx;
+    const f = Math.min(1, this.planeTitleT / 0.6);
+    const rise = (1 - Math.min(1, (1.8 - this.planeTitleT) / 0.25)) * 10;
+    g.save();
+    g.textAlign = "center";
+    g.globalAlpha = f;
+    g.font = `700 30px ${MONO}`;
+    g.fillStyle = "rgba(235,250,255,0.95)";
+    g.fillText(this.planeTitle, VIEW_W / 2, VIEW_H * 0.34 + rise);
+    g.font = `600 13px ${MONO}`;
+    g.fillStyle = `rgb(${JADE})`;
+    g.fillText(this.planeSub, VIEW_W / 2, VIEW_H * 0.34 + 24 + rise);
+    g.restore();
+  }
+
+  /**
+   * Antinode II: the vesicle carrying you between planes. It swells to the
+   * antinode halfway and collapses as the next plane takes you, and the body
+   * inside it goes pale, because between planes you are in neither water.
+   */
+  private drawVesicle(): void {
+    if (!this.run.transit) return;
+    const g = this.ctx;
+    const f = transitProgress(this.run);
+    const swell = Math.sin(Math.PI * f);
+    const x = px(this.run.you.x), y = px(this.run.you.y);
+    const r = 8 + swell * 22;
+    if (Math.random() < 0.6) this.water.fizz(x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r, 1, 40);
+    // the specular highlight of a gas body
+    g.fillStyle = `rgba(255,255,255,${(0.5 * swell).toFixed(2)})`;
+    g.beginPath(); g.ellipse(x - r * 0.35, y - r * 0.4, r * 0.22, r * 0.12, -0.6, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(255,255,255,${(0.25 + 0.6 * swell).toFixed(2)})`;
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = `rgba(200,240,255,${(0.1 * swell).toFixed(3)})`;
+    g.fill();
+    const up = this.run.transit.to > this.run.transit.from ? -1 : 1;
+    g.strokeStyle = `rgba(255,255,255,${(0.5 * swell).toFixed(2)})`;
+    g.beginPath(); g.moveTo(x - 5, y + up * (r + 4)); g.lineTo(x, y + up * (r + 9)); g.lineTo(x + 5, y + up * (r + 4)); g.stroke();
+  }
+
   private drawYou(): void {
     const g = this.ctx;
     const run = this.run;
@@ -4266,7 +4608,17 @@ export class Game {
       g.beginPath(); g.moveTo(x - 9, wy); g.lineTo(x + 15, wy); g.stroke();
     }
 
-    planes(mode).forEach((z, i) => {
+    const ps = planes(mode);
+    // Antinode II: where YOU are in the stack, including between planes.
+    const tr = run.transit;
+    if (tr) {
+      const f = transitProgress(run);
+      const z = ps[tr.from] + (ps[tr.to] - ps[tr.from]) * f;
+      const py = y + h * (1 - z / CHANNEL_HEIGHT);
+      g.fillStyle = "rgba(255,255,255,0.9)";
+      g.beginPath(); g.arc(x + 3, py, 3, 0, Math.PI * 2); g.fill();
+    }
+    ps.forEach((z, i) => {
       const py = y + h * (1 - z / CHANNEL_HEIGHT);
       const on = i === run.layer;
       g.strokeStyle = on ? `rgb(${JADE})` : "rgba(120,225,245,0.3)";
@@ -4697,7 +5049,10 @@ export class Game {
       `${pad(G.lift)}TAP: LIFT THE BUILDING YOU STAND ON. HOLD: LEAVE A CELL AS A LURE.`,
       `${pad(G.cycle)}CHOOSE WHICH CELL.`,
       `${pad(G.crown)}FEED / CROWN. IN COMBAT: HOLD NEAR A WEAKENED BOSS TO BOND.`,
-      `${pad(G.depth)}RETUNE THE CHANNEL. THE ONLY WAY ANYTHING MOVES IN DEPTH.`,
+      `${pad(G.fire)}FIRE - THROW WHAT YOU HOLD. GRIP FIRST: NO HOLD, NO SHOT.`,
+      `${pad(G.rise)}RISE / SINK ALONE TO THE NEXT PLANE. EACH PLANE IS ITS OWN WATER.`,
+      `${pad(G.fold)}TAP: STRING A CELL ON A CHAIN. HOLD: RELEASE IT. GRIP A CHAIN TO FOLD IT.`,
+      ...(this.onTouch ? [] : [`${pad(G.depth)}RETUNE THE WHOLE CHANNEL: EVERY PLANE MOVES AT ONCE.`]),
       `${pad(G.call)}CALL YOUR COMPANION: RUSH, AEGIS OR SNARE, ON A COOLDOWN.`,
       `${pad(G.mute)}SOUND.`,
       "",

@@ -115,11 +115,11 @@ const STYLE = `
 `;
 
 const BODY = `<header>
-  <div class="mark">ANTINODE</div>
+  <div class="mark">ANTINODE II</div>
   <p class="sub">
     You are the field &mdash; a pair of crossed standing waves at 10&nbsp;MHz in water.
-    One screen pixel is one micron. Every force here is the Gor&rsquo;kov radiation
-    potential, computed live.
+    The channel is a stack of waters now: rise and sink between them, and throw what you hold.
+    Every force is still the Gor&rsquo;kov radiation potential, computed live.
   </p>
   <div id="expedition-panel">
     <button id="expedition-start">Start Resonant Expedition</button>
@@ -132,7 +132,7 @@ const BODY = `<header>
 
 <div id="stage">
   <canvas id="game" width="800" height="600" tabindex="0"
-          aria-label="Antinode - an acoustic tweezer you play with one hand"></canvas>
+          aria-label="Antinode II - an acoustic tweezer you play with one hand"></canvas>
 </div>
 
 <ul class="legend">
@@ -152,7 +152,7 @@ const standalone = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#05070e">
 <meta name="robots" content="noindex">
-<title>Antinode</title>
+<title>Antinode II</title>
 
 <style>${STYLE}</style>
 </head>
@@ -168,7 +168,7 @@ console.log(`app/antinode.html  ${(standalone.length / 1024).toFixed(1)} KiB  bu
 if (process.argv.includes("--body")) {
   writeFileSync(
     "app/antinode.body.html",
-    `<title>Antinode</title>\n<style>${STYLE}</style>\n${BODY}\n`,
+    `<title>Antinode II</title>\n<style>${STYLE}</style>\n${BODY}\n`,
   );
   console.log("app/antinode.body.html written");
 }

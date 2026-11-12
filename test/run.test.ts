@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
 import {
-  ARENA_H, ARENA_W, BEASTS, BIND_RADIUS, CHANNEL_H, CHANNEL_W, MAX_INTEGRITY, START,
+  ARENA_H, ARENA_W, BEASTS, BIND_RADIUS, CHANNEL_H, CHANNEL_W, MAX_INTEGRITY, MAX_SUSPENSION, START,
   beast, clusterParticle, crown, discharge, enterWorld, labelOf, newBeast,
   DEVOUR_REACH, DISCHARGE_GAIN, LOBE_RANGE, VOLLEY_WIND, bearsOn, dischargeFalloff,
   dischargesToKill, feedThrone,
@@ -1122,7 +1122,9 @@ test("opening new water hands you what was already suspended in it", () => {
 
   run.bounds = { x: 0, y: 0, w: CHANNEL_W, h: CHANNEL_H };
   const wide = suspension(run);
-  assert.ok(wide > small * 10, "the whole channel holds far more than the pool");
+  // Antinode II: three planes fill the pool three times over, so the cap on the
+  // whole channel is what binds now rather than the area.
+  assert.ok(wide >= Math.min(MAX_SUSPENSION, small * 10), "the whole channel holds far more than the pool");
   for (let i = 0; i < 60 * 20; i++) {
     step(run, IDLE, DT);
     run.bounds = { x: 0, y: 0, w: CHANNEL_W, h: CHANNEL_H };

@@ -129,7 +129,7 @@ export function blueprintSites(run:Run,kind:Blueprint,rotation=0):Array<{x:numbe
 export type ForgeResult='crafted'|'need-cells'|'need-fragments'|'need-tetragonal'|'occupied'|'outside'|'wrong-phase'|'limit'|'need-loom'|'need-charge'|'woven';
 export function craft(run:Run,kind:Blueprint,rotation=0):ForgeResult {
   if(!Number.isInteger(rotation)||rotation<0||rotation>3)return 'wrong-phase';
-  const s=run.resonance;if(!s||!['settle','reign'].includes(run.phase))return 'wrong-phase';
+  const s=run.resonance;if(!s||!['settle','reign'].includes(run.phase)||run.transit)return 'wrong-phase';
   if(s.constructs.length>=MAX_CONSTRUCTS)return 'limit';
   const recipe=BLUEPRINTS.find(b=>b.kind===kind);if(!recipe)return 'wrong-phase';
   if(s.fragments<recipe.cost)return 'need-fragments';

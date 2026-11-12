@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
 import {
-  CHANNEL_HEIGHT, MAX_MODE,
+  CHANNEL_HEIGHT, FIRST_MODE, MAX_MODE,
   heightOf, modeFor, modeFrequency, planeGap, planes, reseat, retuneLayers, together,
 } from "../game/depth.js";
 import { bawResonance } from "../src/fields.js";
@@ -80,9 +80,10 @@ test("things on different planes are not in the same water at all", () => {
 
 // ── depth arrives the way everything else here does ─────────────────────────
 
-test("the first water is flat, and a sovereign's body deepens the next", () => {
-  assert.equal(modeFor(0, 1), 1, "the first water is driven at its fundamental");
-  assert.equal(modeFor(40, 1), 1, "whatever else is true of it");
+test("the first water is already a stack, and a sovereign's body deepens the next", () => {
+  // Antinode II: the first world is driven at FIRST_MODE, not the fundamental.
+  assert.equal(modeFor(0, 1), FIRST_MODE, "the first water is a stack of planes");
+  assert.equal(modeFor(40, 1), FIRST_MODE, "whatever else is true of it");
 
   assert.ok(modeFor(30, 4) > modeFor(4, 2), "a richer king leaves a deeper channel");
   for (const mass of [0, 8, 20, 60, 200]) {

@@ -379,7 +379,7 @@ export function firstWorld(): World {
     wildlife: wildlifeFor(medium, 1, 0),
     density: 30,
     calm: 40,
-    mode: 1,
+    mode: modeFor(0, 1),
     current: 1.0e-5,
     inheritance: 0,
   };

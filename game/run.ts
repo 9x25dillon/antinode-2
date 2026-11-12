@@ -43,6 +43,11 @@ import {
   type Body, autonomous, bodiesOf, gaitDirection, reaches, snap, walkSpeed,
 } from "./body.js";
 import { MAX_MODE, planes, reseat, together } from "./depth.js";
+import { type Transit, carryBetween, landNow, rise, waterLayer } from "./vesicle.js";
+import { type Shot, fling, flyShots } from "./fling.js";
+import { stratumWater } from "./strata.js";
+import { type Assembly, type Chain, carryAssemblies, proteinStep } from "./protein.js";
+import { type Shell } from "../src/platonic.js";
 import { type Feature, EDGE_GAIN, features, flowAt } from "./chip.js";
 import { type Plate, plates } from "./plates.js";
 import { mediumAt, streamAt } from "./streams.js";
@@ -253,9 +258,14 @@ export function arrivalRate(run: Run): number {
 /** The motif population the current pool should hold. */
 export function suspension(run: Run): number {
   const area = run.bounds.w * run.bounds.h;
+  // ANTINODE II: `density` is per PLANE. Every plane of the stack is its own
+  // water with its own suspension in it, so a three-plane world carries three
+  // times what a flat one did — otherwise the plane you stand on would hold a
+  // third of the opening the first game was tuned around.
+  const planes = Math.max(1, run.world.mode);
   return Math.min(
     MAX_SUSPENSION,
-    Math.round(run.world.density * (area / (ARENA_W * ARENA_H))),
+    Math.round(run.world.density * planes * (area / (ARENA_W * ARENA_H))),
   );
 }
 
@@ -357,6 +367,9 @@ export interface Entity {
   /** Seconds of hold a companion has put on it. Like `held`, it takes the
    *  strike away; unlike `held`, it is not reset by your own field. */
   seized?: number;
+  /** Seconds of grip your shots have landed on it. Antinode II: see fling.ts.
+   *  It wears off, and it adds to `held` when the hunter is weighed. */
+  pinned?: number;
 }
 
 /** A volley arm in flight. */
@@ -422,7 +435,40 @@ export type Ev =
   | { kind: "evolved"; trait: Trait; rank: number; cost: number }
   | { kind: "resonance"; text: string }
   | { kind: "quadrature"; what: "tap"; x: number; y: number }
-  | { kind: "death" };
+  | { kind: "death" }
+  /** Antinode II: a vesicle filled and you left your plane. */
+  | { kind: "inflate"; from: number; to: number }
+  | { kind: "landed"; layer: number; x: number; y: number }
+  /** The vesicle collapsed under you: a cavitation front on the new plane. */
+  | { kind: "cavitate"; x: number; y: number; caught: number }
+  | { kind: "fling"; x: number; y: number; vx: number; vy: number }
+  | { kind: "shot-hit"; x: number; y: number; species: string }
+  | { kind: "shot-king"; x: number; y: number; damage: number }
+  // ── Antinode II: from crystal to life (protein.ts) ──
+  | { kind: "chain"; group: string; k: number }
+  | { kind: "polymer"; x: number; y: number; k: number; group: string }
+  | { kind: "folded"; x: number; y: number; fold: number; shell: Shell | null }
+  | { kind: "assembled"; x: number; y: number; n: number; of: number; shell: Shell }
+  | { kind: "shell"; x: number; y: number; shell: Shell; group: string }
+  | { kind: "sing"; x: number; y: number; shell: Shell }
+  | { kind: "replicated"; x: number; y: number; group: string }
+  /** A new rung of the universe: an index into protein.RUNGS. */
+  | { kind: "epoch"; rung: number };
+
+/**
+ * How this run has been PLAYED, counted. Antinode II's body grows from these
+ * (the evolution slice), so they are kept from the first frame.
+ */
+export interface Habits {
+  /** Shots thrown. */
+  flung: number;
+  /** Shots that landed on anything. */
+  hits: number;
+  /** Times you changed plane on your own. */
+  hops: number;
+  /** Seconds spent between planes. */
+  between: number;
+}
 
 export interface Run {
   resonance: Resonance | null;
@@ -533,8 +579,24 @@ export interface Run {
   t: number;
   spawnIn: number;
   events: Ev[];
-  /** Which plane you are standing on. */
+  /** Which plane you are standing on, or BETWEEN (-1) while a vesicle carries
+   *  you from one to the next. Nothing on any plane is `together` with -1. */
   layer: number;
+  /** Antinode II: the move between planes in progress, if any. */
+  transit: Transit | null;
+  /** Seconds before another vesicle is ready. */
+  vesicleCool: number;
+  /** Antinode II: what you have thrown and is still moving. */
+  shots: Shot[];
+  /** Seconds before the next phase jump. */
+  flingCool: number;
+  habits: Habits;
+  /** Antinode II: chains, rings and shells in the water (protein.ts). */
+  assemblies: Assembly[];
+  /** The chain you are stringing, not yet let go. */
+  chain: Chain | null;
+  /** How far up the universe you have built: an index into protein.RUNGS. */
+  epoch: number;
   /**
    * A cell left in the water singing like you, and when it stops.
    *
@@ -588,7 +650,15 @@ export function startRun(seed = 1, ebb = false): Run {
     aeonsSurvived: 0,
     t: 0,
     spawnIn: 3,
-    layer: 0,
+    layer: 0,   // the floor: the world's own water. See strata.ts.
+    transit: null,
+    vesicleCool: 0,
+    shots: [],
+    flingCool: 0,
+    habits: { flung: 0, hits: 0, hops: 0, between: 0 },
+    assemblies: [],
+    chain: null,
+    epoch: 0,
     lure: null,
     events: [],
     aim: { x: START.x + ARENA_W * 0.3, y: START.y + ARENA_H * 0.3 },
@@ -665,9 +735,15 @@ export function newMotif(run: Run, anywhere = false): Entity {
   return e;
 }
 
-export function newBeast(run: Run, species: string, at?: { x: number; y: number }): Entity {
+export function newBeast(
+  run: Run, species: string, at?: { x: number; y: number }, layer?: number,
+): Entity {
   const e = blank(run, "beast", at ?? edge(run));
   e.species = species;
+  // Something put at a particular SPOT is put on a particular plane too: the one
+  // asked for, or yours. Only arrivals from the edge pick a plane at random.
+  if (layer !== undefined) e.layer = layer;
+  else if (at && run.layer >= 0) e.layer = run.layer;
   return e;
 }
 
@@ -732,6 +808,11 @@ export interface Input {
    * Absent is zero, and zero is the field the glass writes.
    */
   trim?: number;
+  /** Antinode II. -1, 0 or +1, edge-triggered: inflate a vesicle and change
+   *  plane, down toward the floor or up toward the ceiling. */
+  rise?: number;
+  /** Antinode II. Held: the direction to throw in. Absent or zero, no shot. */
+  fire?: { x: number; y: number };
 }
 
 export function step(run: Run, input: Input, dt: number): void {
@@ -740,6 +821,10 @@ export function step(run: Run, input: Input, dt: number): void {
   const w = run.wave;
   const you = run.you;
   const alive = run.phase !== "dead" && run.phase !== "birth";
+  // ANTINODE II: firing closes the hand. A throw is a held body let go of, so
+  // asking to throw is asking to hold first — one button gathers and fires.
+  const firing = !!input.fire && (input.fire.x !== 0 || input.fire.y !== 0);
+  const grips = input.grip || firing;
 
   // You are a body before you are a player. The drive is set, the trap is put
   // where the stick asked, and then the water moves you along with everything
@@ -751,13 +836,13 @@ export function step(run: Run, input: Input, dt: number): void {
   // Everything downstream inherits it without knowing: the contrast factor of
   // every body, what your trap can hold, the band gap the objective lives in.
   w.tC = warm(w.tC, w.amplitude, w.maxAmplitude, CRUISE_AMPLITUDE, dt);
-  w.medium = waterAt(run, you.y);
+  w.medium = waterAt(run, you.y, waterLayer(run));
 
   const wasSpent = w.spent;
-  grip(w, input.grip && alive, dt);
+  grip(w, grips && alive, dt);
   // GILLS, if this run evolved it: the reservoir fills faster, and only while
   // it is filling — a hand that is closed is still spending.
-  if (!input.grip && !w.spent && rankOf(run, "gills") > 0) {
+  if (!grips && !w.spent && rankOf(run, "gills") > 0) {
     w.stamina = Math.min(STAMINA_MAX, w.stamina + STAMINA_REGEN * 0.25 * rankOf(run, "gills") * dt);
   }
   if (w.spent && !wasSpent) run.events.push({ kind: "spent" });
@@ -770,7 +855,7 @@ export function step(run: Run, input: Input, dt: number): void {
     run.fray.burstCaught = false;
     run.events.push({ kind: "dash", x: you.x, y: you.y });
   }
-  concentrate(you, w, input.grip && alive && !w.spent, dt);
+  concentrate(you, w, grips && alive && !w.spent, dt);
   // The pairs' timing is set before the trap is pointed, because which half of
   // the checkerboard goes under your hand depends on it.
   crossPhase(run, alive ? input.trim ?? 0 : 0, dt);
@@ -792,7 +877,13 @@ export function step(run: Run, input: Input, dt: number): void {
   carry(you, w, dt, run.bounds, { x: cur.x + glass.x, y: cur.y + glass.y });
 
   if (run.iframe > 0) run.iframe -= dt;
+  carryBetween(run, dt);
   if (!alive) { drift(run, dt); return; }
+
+  // ANTINODE II's two verbs. Changing plane before throwing, so a throw on the
+  // frame you leave is refused rather than thrown from no plane at all.
+  if (input.rise) rise(run, input.rise);
+  if (input.fire && (input.fire.x !== 0 || input.fire.y !== 0)) fling(run, input.fire.x, input.fire.y);
 
   // arrivals
   run.spawnIn -= dt;
@@ -838,12 +929,15 @@ export function step(run: Run, input: Input, dt: number): void {
   support(run, dt);
   allies(run, dt);
   metabolise(run, dt);
-  resonanceStep(run, dt, input.grip);
+  resonanceStep(run, dt, grips);
   // Before contact, so an arm that reaches you inside a burst is caught rather
   // than merely survived. A thrown arm can end the reign, and then nothing
   // after it has a fight to run in.
   riposte(run, !!input.tame, dt, from);
   if (run.phase !== "reign" && run.phase !== "settle") return;
+  proteinStep(run, dt);
+  flyShots(run, dt);
+  if (run.phase === "reign" && run.throne.awake && run.throne.hp <= 0) { birth(run); return; }
   contact(run, dt);
   if (input.tame) bondWithSovereign(run, dt);
   else run.bond.progress = 0;
@@ -886,7 +980,7 @@ function drift(run: Run, dt: number): void {
   for (const e of run.entities) {
     const p = particleOf(e);
     // Every body answers to the water IT is in, not the water you are in.
-    const water = waterAt(run, e.y);
+    const water = waterAt(run, e.y, e.layer);
     const lw = inWater(w, water);
     // The radiation part is stiff and is integrated as such; everything below
     // is a slow drift laid over the top of it.
@@ -1008,7 +1102,9 @@ function hunt(run: Run, e: Entity, dt: number): { x: number; y: number } {
   // HELD IS HELD, AND IT COMES FIRST. A tender that went on mending while your
   // hand was closed on it would be the one body in the water outside the rule
   // the whole bestiary runs on.
-  if (e.held > 0 || (e.seized ?? 0) > 0) {
+  // ANTINODE II: a body your shots or your landing have pinned is held too,
+  // until the pin wears off (fling.ts PIN_DECAY). That is what a hit is FOR.
+  if (e.held > 0 || (e.seized ?? 0) > 0 || (e.pinned ?? 0) > 0) {
     e.wind = 0;
     e.strike = 0;
     e.dwell = 0;
@@ -1156,6 +1252,39 @@ export function capturedAt(w: Wave, x: number, y: number, p: Particle): boolean 
   return Math.hypot(nx - x, ny - y) < captureRadius(w.pitch) + p.radius * 0.5;
 }
 
+/**
+ * Whether a body is sitting on one of your lattice's nodes, held or not.
+ *
+ * ANTINODE II's ammunition test. `capturedAt` asks whether a node is DEEP
+ * enough to hold a body against everything else; a phase jump does not care.
+ * Flip the drive and everything sitting on a node is suddenly sitting on a
+ * hill, so everything seated near you can be thrown, gripped or not.
+ */
+export function seated(run: Run, e: Entity): boolean {
+  if (e.layer < 0) return false;
+  const lw = inWater(run.wave, waterAt(run, e.y, e.layer));
+  const p = particleOf(e);
+  const nx = nearest(trapPositions(axisX(lw), p, CHANNEL_W), e.x);
+  const ny = nearest(trapPositions(axisY(lw), p, CHANNEL_H), e.y);
+  if (nx === null || ny === null) return false;
+  return Math.hypot(nx - e.x, ny - e.y) < captureRadius(lw.pitch) + p.radius * 0.5;
+}
+
+/**
+ * The nearest point where your lattice would hold a body like `p`, near (x, y).
+ *
+ * A body goes where its contrast sends it: node or antinode, and which one
+ * depends on the body AND the water. Putting something down where YOU are puts
+ * it on your own lattice, which for a body of the other sign is the one place
+ * the field has nothing to say to it. Put it here instead.
+ */
+export function trapNear(run: Run, x: number, y: number, p: Particle, layer: number): { x: number; y: number } {
+  const lw = inWater(run.wave, waterAt(run, y, layer));
+  const nx = nearest(trapPositions(axisX(lw), p, CHANNEL_W), x);
+  const ny = nearest(trapPositions(axisY(lw), p, CHANNEL_H), y);
+  return { x: nx ?? x, y: ny ?? y };
+}
+
 /** The slowest a held body's clock may run, as a fraction of real time. */
 export const HELD_FLOOR = 0.1;
 
@@ -1166,7 +1295,7 @@ function settle(run: Run, dt: number): void {
   for (const e of run.entities) {
     // Your hand is a spot in three dimensions and it is centred on your plane.
     if (!together(e.layer, run.layer)) { e.held = 0; continue; }
-    const lw = inWater(w, waterAt(run, e.y));
+    const lw = inWater(w, waterAt(run, e.y, e.layer));
     if (!capturedAt(lw, e.x, e.y, particleOf(e))) {
       e.held = 0;
       continue;
@@ -1179,7 +1308,7 @@ function settle(run: Run, dt: number): void {
     // and a body in your hand must never be free to strike from it.
     e.held += dt * Math.max(HELD_FLOOR, wellDepth(lw, e.x, e.y, particleOf(e)));
     const holds = beast(e.species).hold * (1 - 0.2 * rankOf(run, "cilia"));
-    if (e.held >= holds) dead.push(e);
+    if (e.held + (e.pinned ?? 0) >= holds) dead.push(e);
   }
   for (const e of dead) kill(run, e);
 }
@@ -1213,7 +1342,7 @@ export function kill(run: Run, e: Entity): void {
       run.entities.push(newBeast(run, "mote", {
         x: e.x + (run.rand() * 2 - 1) * 20e-6,
         y: e.y + (run.rand() * 2 - 1) * 20e-6,
-      }));
+      }, e.layer));
     }
   }
 }
@@ -1675,6 +1804,8 @@ export function retune(run: Run): void {
 export function retuneChannel(run: Run, mode: number): boolean {
   const want = Math.max(1, Math.min(MAX_MODE, Math.round(mode)));
   if (want === run.world.mode) return false;
+  // A retune moves the planes; a body between them has to be on one first.
+  landNow(run);
 
   const zOf = (layer: number) => planes(run.world.mode)[
     Math.max(0, Math.min(planes(run.world.mode).length - 1, layer))];
@@ -1705,8 +1836,11 @@ export function retuneChannel(run: Run, mode: number): boolean {
  * medium is a function of WHERE YOU ARE, and since every question in this game
  * is the sign of a contrast factor against the medium, so is every answer.
  */
-export function waterAt(run: Run, y: number): Medium {
-  return atTemperature(mediumAt(run.world.medium, y, CHANNEL_H), run.wave.tC);
+export function waterAt(run: Run, y: number, layer: number = waterLayer(run)): Medium {
+  // Antinode II: the planes are a stack of different waters (strata.ts), and
+  // the co-flowing streams run across each of them.
+  const stack = stratumWater(run.world.medium, layer, run.world.mode);
+  return atTemperature(mediumAt(stack, y, CHANNEL_H), run.wave.tC);
 }
 
 /** Which stream, for the surface and for saying where you are. */
@@ -1867,6 +2001,7 @@ export function dischargesToKill(run: Run): number {
 /** Put a cell on the ground. It never feeds — that is its own verb now. */
 export function placeCell(run: Run, index: number): PlaceResult {
   if (run.phase !== "settle" && run.phase !== "reign") return "wrong-phase";
+  if (run.transit) return "wrong-phase";   // on no plane, so nowhere to put it
   const c = run.cells[index];
   if (!c) return "none";
 
@@ -1908,6 +2043,7 @@ export const LIFT_RADIUS = 46e-6;
  */
 export function liftCell(run: Run): LiftResult {
   if (run.phase !== "settle" && run.phase !== "reign") return "wrong-phase";
+  if (run.transit) return "wrong-phase";   // on no plane, so nowhere to put it
 
   let best: Structure | null = null;
   let bestD = LIFT_RADIUS;
@@ -2389,6 +2525,10 @@ const TOUCH = 17e-6;
 const BOLT_TOUCH = 13e-6;
 
 function contact(run: Run, dt: number): void {
+  // ANTINODE II: between planes you are on none, and everything that can hurt
+  // you — a strike, a touch, an arm of the king's volley — travels on a plane.
+  // The dive is the dodge. Arms already in flight pass through the gap.
+  if (run.transit) return;
   const w = run.wave;
   let bite = 0;
   let drain = 0;
@@ -2524,6 +2664,12 @@ export function enterWorld(run: Run): void {
   // fought in and a throne sited against the old one could land outside the
   // water and be impossible to feed.
   const fell = { x: run.throne.x, y: run.throne.y };
+  // Antinode II: arrive standing on a plane of the new stack, with nothing in flight.
+  landNow(run);
+  run.layer = Math.max(0, Math.min(Math.max(1, w.mode) - 1, run.layer));
+  run.vesicleCool = 0;
+  run.shots = [];
+  run.flingCool = 0;
   run.bound = newBound(w.pitch, w.medium,
     run.bounds.x + run.bounds.w * (0.2 + run.rand() * 0.6),
     run.bounds.y + run.bounds.h * (0.2 + run.rand() * 0.6));
@@ -2532,6 +2678,8 @@ export function enterWorld(run: Run): void {
   // through with you — not the high-water mark of the world you just left.
   run.opened = 0;
   retune(run);
+  // What you folded comes with you: life is the one thing a new world inherits whole.
+  carryAssemblies(run);
   const site = throneSite(run, fell.x, fell.y);
   run.throne = emptyThrone(site.x, site.y);
   run.bolts = [];
@@ -2569,7 +2717,7 @@ export interface Readout {
 
 export function readoutFor(run: Run, e: Entity): Readout {
   const p = particleOf(e);
-  const phi = contrastFactor(p, waterAt(run, e.y));
+  const phi = contrastFactor(p, waterAt(run, e.y, e.layer));
   const isBeast = e.faction === "beast";
   const asm = isBeast ? null : assemble(e.parts);
   return {

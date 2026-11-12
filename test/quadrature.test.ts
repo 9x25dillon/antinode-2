@@ -240,6 +240,7 @@ test("a vesicle held in the deep half comes apart faster than one held at quadra
     craft(run, "condenser");
     run.resonance!.constructs[0].energy = 40;
     const v = newBeast(run, "vesicle");
+    v.layer = run.layer;   // Antinode II: an arrival lands on any plane; this one is on yours
     run.entities.push(v);
     for (let t = 0; t < 8; t += 1 / 60) {
       step(run, { ...idle, grip: true, trim }, 1 / 60);

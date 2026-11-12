@@ -37,8 +37,8 @@ import { beast } from "./beasts.js";
 import { rng } from "./wave.js";
 import { pointGroup } from "../src/pointgroups.js";
 
-export const SAVE_SCHEMA = "antinode.save";
-export const SAVE_VERSION = 1;
+export const SAVE_SCHEMA = "antinode2.save";
+export const SAVE_VERSION = 2;
 
 /** Refused, with the path that was refused and why. */
 export class SaveError extends Error {
@@ -253,7 +253,17 @@ export function snapshot(run: Run, stamp: SaveStamp, surface: unknown = null): S
  * cannot express — a renamed field, a new one with no sensible zero — the change
  * lands here with a test that loads a file written before it.
  */
-const MIGRATIONS: Readonly<Record<number, (file: Record<string, unknown>) => Record<string, unknown>>> = {};
+const MIGRATIONS: Readonly<Record<number, (file: Record<string, unknown>) => Record<string, unknown>>> = {
+  // 1 -> 2, Antinode II's ladder (protein.ts): a run from before it has built
+  // no chains, holds none, and has climbed as far as the crystal if it ever
+  // made a cell. Nothing else changed shape.
+  1: (file) => {
+    const run = object(file.run, "run");
+    const made = (Array.isArray(run.cells) && run.cells.length > 0)
+      || (Array.isArray(run.structures) && run.structures.length > 0);
+    return { ...file, run: { ...run, assemblies: [], chain: null, epoch: made ? 1 : 0 } };
+  },
+};
 
 function object(v: unknown, what: string): Record<string, unknown> {
   if (v === null || typeof v !== "object" || Array.isArray(v)) throw new SaveError(`${what} is not an object`);
@@ -363,6 +373,24 @@ function audit(o: Record<string, unknown>): void {
     }
   }
   for (const [i, hm] of list(o.cells, "run.cells").entries()) group(hm, `run.cells[${i}]`);
+
+  // Antinode II: every protein names the cell it repeats, and a capsid makes
+  // more of that cell, so a symbol that is not a point group would be copied.
+  for (const [i, raw] of list(o.assemblies, "run.assemblies").entries()) {
+    const a = object(raw, `run.assemblies[${i}]`);
+    group(a.group, `run.assemblies[${i}].group`);
+    finite(a.x, `run.assemblies[${i}].x`);
+    finite(a.y, `run.assemblies[${i}].y`);
+    const f = finite(a.fold, `run.assemblies[${i}].fold`);
+    const n = finite(a.n, `run.assemblies[${i}].n`);
+    if (!Number.isInteger(f) || f < 2 || f > 6 || !Number.isInteger(n) || n < 1 || n > 12) {
+      throw new SaveError(`run.assemblies[${i}]: a ${f}-ring times ${n} is not a protein this game builds`);
+    }
+  }
+  if (o.chain !== null) group(object(o.chain, "run.chain").group, "run.chain.group");
+  if (!Number.isInteger(o.epoch) || (o.epoch as number) < 0 || (o.epoch as number) > 5) {
+    throw new SaveError("run.epoch is not a rung");
+  }
 
   const throne = object(o.throne, "run.throne");
   finite(throne.x, "run.throne.x");

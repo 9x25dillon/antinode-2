@@ -350,19 +350,27 @@ test("the chip can tell you what you are standing in, and only when you are", ()
 test("the water you open is carrying something: density is a concentration", () => {
   const run = startRun(4);
   const pool = suspension(run);
-  assert.equal(pool, run.world.density, "in the starting pool it is the tuned figure exactly");
+  // Antinode II: density is per plane, and the first world is a stack of them.
+  assert.equal(pool, run.world.density * run.world.mode, "in the starting pool it is the tuned figure exactly, per plane");
 
   // The same water, opened out. A suspension does not thin because you can
   // reach more of it.
   run.bounds = { x: 0, y: 0, w: CHANNEL_W, h: CHANNEL_H };
   const opened = suspension(run);
   const ratio = (CHANNEL_W * CHANNEL_H) / (ARENA_W * ARENA_H);
-  assert.ok(opened > pool * 10, `the whole channel holds far more than the pool: ${opened} vs ${pool}`);
+  // Antinode II: three planes fill the starting pool three times over, so
+  // MAX_SUSPENSION (one budget for the whole stack, for the phone's sake) binds
+  // before the area does.
+  assert.ok(opened >= Math.min(MAX_SUSPENSION, pool * 10), `the whole channel holds far more than the pool: ${opened} vs ${pool}`);
+  // Per plane, and capped. In Antinode II the cap DOES bind once the whole
+  // channel is open (three planes of 636 would be 1909 motifs, about 3.6 ms of
+  // simulation a frame on a desktop and too much for a phone), so an opened
+  // stack is thinner per plane than the first game's flat channel was.
   assert.ok(
-    Math.abs(opened - run.world.density * ratio) < 2,
-    `and it holds exactly the concentration, not a capped guess: ${opened}`,
+    Math.abs(opened - Math.min(MAX_SUSPENSION, run.world.density * run.world.mode * ratio)) < 2,
+    `and it holds exactly the concentration, up to the phone's budget: ${opened}`,
   );
-  assert.ok(opened <= MAX_SUSPENSION, "the backstop is above what any real world asks for");
+  assert.ok(opened <= MAX_SUSPENSION, "never more than the budget");
 });
 
 test("a bubble cavity gathers while you are somewhere else", () => {
@@ -466,6 +474,11 @@ test("the merge grid finds every pair the pairwise sweep did, and no others", ()
     run.you.y = gy;
     for (const sgn of [-1, 1]) {
       const e = newMotif(run, true);
+      e.layer = run.layer;   // Antinode II: on your plane, or your hand cannot reach it
+      // The pair this test drew from the seed before Antinode II changed the
+      // random sequence. Pinned: two a2s neither join nor refuse, so a draw of
+      // them answered nothing about the grid.
+      e.parts = [sgn < 0 ? "g" : "d"];
       e.x = gx + (sgn * gap) / 2;
       e.y = gy + (sgn * gap) / 2;
       run.entities.push(e);
