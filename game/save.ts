@@ -36,9 +36,10 @@ import { type Cell, cellFor, motif } from "./lattice.js";
 import { beast } from "./beasts.js";
 import { rng } from "./wave.js";
 import { pointGroup } from "../src/pointgroups.js";
+import { COLS, CRYSTAL, OPEN, PORT, ROWS, SOLID, STRATA } from "./matter.js";
 
 export const SAVE_SCHEMA = "antinode2.save";
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 4;
 
 /** Refused, with the path that was refused and why. */
 export class SaveError extends Error {
@@ -263,6 +264,20 @@ const MIGRATIONS: Readonly<Record<number, (file: Record<string, unknown>) => Rec
       || (Array.isArray(run.structures) && run.structures.length > 0);
     return { ...file, run: { ...run, assemblies: [], chain: null, epoch: made ? 1 : 0 } };
   },
+  // 2 -> 3, Antinode II's matter (matter.ts): a run from before it was in the
+  // water, because there was nowhere else to be.
+  2: (file) => {
+    const run = object(file.run, "run");
+    return { ...file, run: { ...run, matter: null } };
+  },
+  // 3 -> 4, the body grows from what you do (forms.ts): three more habits,
+  // none of which a run from before could have counted, so they start at nothing.
+  3: (file) => {
+    const run = object(file.run, "run");
+    const old = run.habits && typeof run.habits === "object" && !Array.isArray(run.habits) ? run.habits : {};
+    const habits = { flung: 0, hits: 0, hops: 0, between: 0, built: 0, dives: 0, escapes: 0, ...old };
+    return { ...file, run: { ...run, habits } };
+  },
 };
 
 function object(v: unknown, what: string): Record<string, unknown> {
@@ -402,6 +417,37 @@ function audit(o: Record<string, unknown>): void {
   if (!(bond.limbReadyAt instanceof Map)) throw new SaveError("run.bond.limbReadyAt is not a map");
   for (const [i, raw] of list(bond.companions, "run.bond.companions").entries()) {
     group(object(raw, `run.bond.companions[${i}]`).hm, `run.bond.companions[${i}].hm`);
+  }
+
+  // Antinode II, slice 3: inside the matter, everything it draws and indexes.
+  if (o.matter !== null) {
+    const m = object(o.matter, "run.matter");
+    for (const k of ["omega0", "omega", "x", "y", "coherence", "t"] as const) finite(m[k], `run.matter.${k}`);
+    const layer = finite(m.layer, "run.matter.layer");
+    if (!Number.isInteger(layer) || layer < 0 || layer >= STRATA) throw new SaveError("run.matter.layer is not a stratum");
+    const tiles = list(m.tiles, "run.matter.tiles");
+    if (tiles.length !== STRATA) throw new SaveError("run.matter.tiles is not one map per stratum");
+    for (const [l, raw] of tiles.entries()) {
+      const t = list(raw, `run.matter.tiles[${l}]`);
+      if (t.length !== COLS * ROWS) throw new SaveError(`run.matter.tiles[${l}] is the wrong size`);
+      for (const v of t) {
+        if (v !== OPEN && v !== SOLID && v !== PORT && !(Number.isInteger(v) && (v as number) >= CRYSTAL && (v as number) < CRYSTAL + 3)) {
+          throw new SaveError(`run.matter.tiles[${l}] holds a tile that does not exist`);
+        }
+      }
+    }
+    for (const [i, g] of list(m.gaps, "run.matter.gaps").entries()) {
+      const gap = object(g, `run.matter.gaps[${i}]`);
+      finite(gap.lo, `run.matter.gaps[${i}].lo`);
+      finite(gap.hi, `run.matter.gaps[${i}].hi`);
+    }
+    for (const [i, w] of list(m.lifts, "run.matter.lifts").entries()) finite(w, `run.matter.lifts[${i}]`);
+    for (const [i, raw] of list(m.wraiths, "run.matter.wraiths").entries()) {
+      const w = object(raw, `run.matter.wraiths[${i}]`);
+      if (w.kind !== "scatterer" && w.kind !== "absorber" && w.kind !== "echo") throw new SaveError(`run.matter.wraiths[${i}] is no creature`);
+      for (const k of ["x", "y", "tx", "ty", "cool", "held"] as const) finite(w[k], `run.matter.wraiths[${i}].${k}`);
+    }
+    list(m.trail, "run.matter.trail");
   }
 }
 

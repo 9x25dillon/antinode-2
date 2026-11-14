@@ -166,6 +166,8 @@ export class Pad {
   touched = false;
   /** The game says when trim means something, so its buttons appear only then. */
   trimShown = false;
+  /** What the trim buttons are called: TRIM on an Expedition, TUNE inside the matter. */
+  trimLabel: "TRIM" | "TUNE" = "TRIM";
 
   /** Pressed by a finger since the last `read`, and let go of before it. */
   private unread = new Set<string>();

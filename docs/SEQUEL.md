@@ -32,9 +32,11 @@ Each rung is something the existing maths already knows how to say:
 | 1 | Planes as separate waters; travel between them alone; firing what you hold | **Built** |
 | 1b | Make it drastic: much stronger shots that pierce, diving dodges everything, landing releases a cavitation shockwave; water graphics (`app/water.ts`) | **Built** |
 | 2 | **The ladder from crystal to life:** chains, folding, Platonic shells, the icosahedral capsid. Finished shells defend their plane like towers; the capsid replicates | **Built** |
+| 3 | **Into the matter:** sink into the bound field and become it; travel the matter by retuning your own frequency; slabs between strata carry you only at their thickness resonance | **Built** (2026-11-14) |
 | 2 | Defense towers (each of the 11 crystal cells drives its own small field) and several bosses you build per level, one throne per plane | Next |
 | 3 | Super structures: crystals stacked through planes (pillars, waveguides, walls that sound can't pass) | Later |
-| 4 | Body evolution from play: the body grows from `run.habits` (shots, hops, building, hits taken) instead of picking cards | Later; the counters are already recorded |
+| 4a | **Forms from play:** your body is drawn as the form your strongest habit grew (lancer, diver, mason, phantom), tier 1 at its pace and tier 2 at three times. Looks only | **Built** (2026-11-14) |
+| 4b | Forms that carry abilities, so the body you grew changes how you play | Later |
 | — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
 | — | Tune pace on a real phone (Pixel): shot speed, fire rate, vesicle cost, motif budget | Open |
 
@@ -120,3 +122,40 @@ The owner died in round two of slice 1 and asked for the additions to feel far s
 - `test/sequel.test.ts`: the new rules, including an exact save-and-restore mid-hop with shots in the air.
 - `test/sequel.browser.mjs`: rise, sink and fire on a phone and a desktop in a real browser, and that pausing saves them.
 - Six Antinode 1 tests assumed a flat first world. Each was updated in place, with a comment saying why.
+
+## Slice 3, as built: into the matter (2026-11-14)
+
+*Asked for by the owner, 2026-11-14:* mix "the third dimension" with "you are the bound field". The depth half already existed (slice 1's planes), so the new part is playing as the field from `game/bound.ts`: a mode its world's own lattice won't carry.
+
+**Getting in** (`game/run.ts` `sinkIntoBound`): stand on the bound field on the floor plane (within `BOUND_REACH`, 100 µm) and SINK. The water freezes, and its clock stops while you're away. A prompt under the field says how.
+
+**The rules** (`game/matter.ts`, pure, no dependency on the run):
+- The matter is 3 strata of 13 × 9 tiles: bedrock (always a wall), open (never a wall), the port, and crystal domains of three types.
+- **A crystal domain is a wall exactly when its complete band gap contains your frequency.** The gaps are `bands.completeGap` for silica rods in this world's water at fill 0.48, solved once and scaled as 1/a. Gaps sit at 0.74–0.82, 0.95–1.05 and 1.19–1.31 of the bound frequency; lattice spacings are 152, 118 and 95 µm in the first water.
+- **You leak through open sides.** Two open sides (a waveguide) leaks 0.008/s. Each side past two adds 0.22/s, so open field dissolves you in about 2 s. One open side (a dead end) heals 0.04/s, and a sealed cavity heals 0.12/s.
+- **Retuning is the verb:** Z / X, right stick, or the TUNE buttons on touch, at 0.3 of the bound frequency per second, from 0.62 to 1.42. Retune a domain you are standing in into its own gap and it **squeezes** you out: −0.35 coherence.
+- **Strata:** the slab between two strata carries you only at its thickness resonance, `bawResonance` for a slab pitch/r thick, which is exactly r × the bound frequency (0.88 and 1.12). RISE / SINK there; it takes 0.5 s and nothing leaks meanwhile.
+- **Getting out:** reach the port on stratum 3. That frees the field (as a built crystal would) and pays 160, twice the built-free reward, plus 2 integrity. Dissolving costs 1 integrity but never the last one, because nothing held you, and in this game nothing dies except by being held.
+
+**Maps** are cut around a guaranteed route: two stretches per stratum, each a corridor walled by a different crystal type, ending in vaults sealed by bedrock (the safe places to retune, since between bands every crystal is passband). Everything else is noise. A search over (stratum, tile, tuning) checks each map is solvable before it's used.
+
+**Saves:** version 3. A run saved inside the matter restores inside it; v2 files migrate in the water.
+
+**Tests:** `test/matter.test.ts` (15): the gap and slab physics against the solver and formula, every rule on hand-built maps, 40 seeds solvable, a bot that plays the route on 25 seeds and escapes each with more than half its coherence, and the run integration and save round trip. `test/matter.browser.mjs` (13 checks): enter, tune, port and exit on desktop; enter and TUNE buttons on a phone.
+
+**Not done yet:** nobody has played it. No sound design beyond reused cues. Gamepad tuning uses the right stick and is untested on a real pad.
+
+### What lives in the matter (2026-11-14, same day)
+Everything in the matter obeys the rule you do: it exists only where its domain carries waves. **Hold it in a wall** (your frequency inside its domain's gap, on your stratum, for 0.6 s) and it is crushed: +0.08 coherence. 0.6 s is longer than a full-speed sweep takes to cross a gap, so passing through a band never kills anything by accident.
+- **Scatterer** (gold spinning spark): wanders passband tile to tile, never into a wall. A touch costs 0.18 and *scatters* it at least 5 tiles away, so a scatterer walled into your corridor costs you once, not every time you catch it. 1 per stratum, 2 on the top one.
+- **Absorber** (black hole, purple ring): sits in a domain of the one band your stratum's route does not use, near the route. It drains 0.08/s within 1.6 tiles and shows a tether while it does. Killing it means tuning away from your own corridor walls for 0.6 s.
+- **Echo** (magenta rings): on strata 2 and 3, your own reflection replays your path 2.5 s behind. It catches you if you stop too long (0.18).
+
+Balance check (`test/matter.test.ts`): a bot that follows the route and never dodges escapes all 25 seeds; over 40 seeds the median coherence at the port was 0.75 and the worst 0.14.
+
+## Graphics pass (2026-11-14)
+- **Every enemy has its own model** (`app/bestiary.ts`): faceter (cut gem, blades open on the wind-up), dislocator (hexagon slipping along its glide plane), phason (five-fold rhombs that re-tile), tender (ciliated bell with a cross of light), leech (ringed worm, toothed sucker), ribbon (travelling-wave strip), sentinel (plated dome, one eye that opens to strike), vesicle (bilayer bubble), mote (flicker), husk (cracked shell leaking light, six legs), splitter (cell pinching in two). Wind-up and strike change each model; held bodies tremble. Bodies under 5 px draw as a dot.
+- **Player forms** (`game/forms.ts`, drawn in `app/bestiary.ts`): strider, lancer, diver, mason, phantom, plus the companion forms weaver and warden. A toast announces when your body grows. New habit counters `built`, `dives`, `escapes` (save version 4, migrated).
+- **Inside the matter** (`app/matter-view.ts`): walls flare as they switch on and shimmer away as they switch off; current runs through passband; rods twinkle; deep dust in the background; your mode is drawn as the crossed standing-wave pair, with a wavelength set by your frequency.
+- Budget: paths only, no per-body gradients or shadows. Not yet measured on the Pixel.
+

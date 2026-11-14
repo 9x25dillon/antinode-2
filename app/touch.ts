@@ -261,6 +261,12 @@ export function mountTouch(pad: Pad, force = false): void {
   const watch = () => {
     root.hidden = pad.connected;
     trim.hidden = !pad.trimShown;
+    const buttons = trim.querySelectorAll("button");
+    const down = buttons.item(0), up = buttons.item(1);
+    if (down && up && !down.textContent?.startsWith(pad.trimLabel)) {
+      down.textContent = `${pad.trimLabel} ◀`;
+      up.textContent = `${pad.trimLabel} ▶`;
+    }
     requestAnimationFrame(watch);
   };
   requestAnimationFrame(watch);

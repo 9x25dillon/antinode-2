@@ -26,8 +26,11 @@ import {
   latticePitch,
   liftCell,
   particleOf, placeCell, readoutFor, retuneChannel, streamOf, waterAt,
-  startRun, step, maxIntegrity,
+  startRun, step, maxIntegrity, sinkIntoBound, BOUND_REACH,
 } from "../game/run.js";
+import { drawMatter } from "./matter-view.js";
+import { drawBody } from "./bestiary.js";
+import { FORM_LINE, FORM_NAME, formOf } from "../game/forms.js";
 import { type ResonanceSource, BLUEPRINTS, CONSTRUCT_MAX, FORGE_REACH, MESH_OPEN, TRIM_RANGE, bank,
   blueprintSites, constructIds, craft, gapAligned, newResonance, realm, resonanceSource, seed32,
   weave } from "../game/resonance.js";
@@ -592,6 +595,8 @@ export class Game {
   private queued: Lesson[] = [];
   private toast = "";
   private toastT = 0;
+  /** The form your body last grew into, so a change can be announced once. */
+  private grownKey = "";
   /** Antinode II: the water itself — caustics, snow, ripples, bubbles. */
   private water = new Water();
   /** A kick to the camera's scale, decaying: landings punch in. */
@@ -1149,6 +1154,7 @@ export class Game {
   /** Antinode II: change plane alone. Only the refusals are said here; the
    *  move itself is drawn and heard from its events in `drain`. */
   private hop(dir: number): void {
+    if (dir < 0 && sinkIntoBound(this.run)) return;
     const r = rise(this.run, dir);
     if (r === "no-plane") this.say(dir > 0 ? "THE CEILING IS A WALL" : "THE FLOOR IS A WALL");
     else if (r === "spent") this.say("NOT ENOUGH DRIVE TO FILL A VESICLE");
@@ -1330,7 +1336,9 @@ export class Game {
       if (dt > 0.05) dt = 0.05;
       if (this.hitstop > 0) { this.hitstop -= dt; this.decay(dt); }
       else this.update(dt);
-      this.pad.trimShown = this.screen === "play" && !this.paused && !this.forgeOpen && !!this.run?.resonance;
+      this.pad.trimShown = this.screen === "play" && !this.paused && !this.forgeOpen
+        && (!!this.run?.resonance || !!this.run?.matter);
+      this.pad.trimLabel = this.run?.matter ? "TUNE" : "TRIM";
       this.draw();
       requestAnimationFrame(frame);
     };
@@ -1378,6 +1386,16 @@ export class Game {
       return;
     }
 
+    // ANTINODE II, slice 3: inside the matter the only verbs are travel,
+    // retune and ask a slab. Everything else waits in the water.
+    if (this.screen === "play" && run.matter) {
+      if (it.mute) this.sfx.muted = !this.sfx.muted;
+      step(run, { move: it.move, grip: false, dash: false, tune: it.trim ?? 0, rise: it.rise }, dt);
+      this.drain();
+      this.decay(dt);
+      return;
+    }
+
     this.act(it, dt);
     // A run picked up from storage opens stopped — including the frame it was
     // picked up on, or the press that continued it would also steer it.
@@ -1407,6 +1425,14 @@ export class Game {
       fire: this.aimOf(it),
     }, dt);
     this.drain();
+    const grown = formOf(run.habits);
+    const key = `${grown.form}:${grown.tier}`;
+    if (this.grownKey && key !== this.grownKey && grown.tier > 0) {
+      this.flash = 0.8; this.flashRed = false; this.zoomKick = 0.08;
+      this.sfx.unlock();
+      this.say(`YOUR BODY GROWS · ${FORM_NAME[grown.form]}${grown.tier === 2 ? " II" : ""} · ${FORM_LINE[grown.form]}`);
+    }
+    this.grownKey = key;
     const q = run.resonance;
     if (q) {
       if (!this.taughtMesh && Math.abs(Math.cos(q.native)) >= MESH_OPEN) {
@@ -1493,6 +1519,39 @@ export class Game {
       this.tally[ev.kind] = (this.tally[ev.kind] ?? 0) + 1;
       if (ev.kind === "hit") this.tally[`hit:${ev.cause}`] = (this.tally[`hit:${ev.cause}`] ?? 0) + 1;
       switch (ev.kind) {
+        case "bound-in":
+          this.flash = 1; this.flashRed = false; this.shake = 8;
+          this.sfx.invert(false);
+          this.say("YOU ARE THE BOUND FIELD · FIND THE PORT ON STRATUM 3");
+          break;
+        case "bound-out":
+          this.flash = 1; this.flashRed = !ev.escaped; this.shake = ev.escaped ? 10 : 14;
+          this.snapCam = true;
+          if (ev.escaped) { this.sfx.unlock(); this.say("YOU RADIATED OUT THROUGH THE PORT · THE FIELD IS FREE"); }
+          else { this.sfx.hurt(); this.say(`YOU RADIATED AWAY · BACK IN THE WATER · INTEGRITY ${run.integrity}`); }
+          this.water.ripple(px(ev.x), px(ev.y), 120, 1, 1.2);
+          break;
+        case "squeezed":
+          this.flash = 0.7; this.flashRed = true; this.shake = 9;
+          this.sfx.hurt();
+          this.say("THE DOMAIN SHUT AROUND YOU · RETUNE SOMEWHERE SAFE");
+          break;
+        case "touched":
+          this.flash = 0.6; this.flashRed = true; this.shake = 10;
+          this.hitstop = Math.max(this.hitstop, 0.05);
+          this.sfx.hurt();
+          this.say(ev.by === "echo" ? "YOUR OWN ECHO CAUGHT YOU · KEEP MOVING" : "A SCATTERER HIT YOU · IT SCATTERED AWAY");
+          break;
+        case "crushed":
+          this.flash = 0.5; this.flashRed = false; this.shake = 6;
+          this.sfx.dissolve();
+          this.say(ev.by === "absorber" ? "THE ABSORBER WAS HELD IN A WALL · CRUSHED" : ev.by === "echo" ? "YOUR ECHO WAS HELD IN A WALL · CRUSHED" : "A SCATTERER WAS HELD IN A WALL · CRUSHED");
+          break;
+        case "stratum":
+          this.flash = 0.6; this.flashRed = false;
+          this.sfx.invert(true);
+          this.say(ev.layer === 2 ? "STRATUM 3 · THE PORT IS HERE" : `STRATUM ${ev.layer + 1}`);
+          break;
         case "resonance": this.say(ev.text); break;
         case "quadrature": this.burst(ev.x, ev.y, 7, EMBER); this.sfx.tap(); break;
         case "hit":
@@ -1988,6 +2047,29 @@ export class Game {
       this.fit();
     }
     const g = this.ctx;
+    if (this.screen === "play" && this.run.matter) {
+      g.save();
+      if (this.shake > 0) g.translate((Math.random() * 2 - 1) * this.shake, (Math.random() * 2 - 1) * this.shake);
+      drawMatter(g, this.run.matter, VIEW_W, VIEW_H, this.t);
+      g.restore();
+      if (this.toastT > 0) {
+        g.textAlign = "center";
+        g.globalAlpha = Math.min(1, this.toastT / 0.6);
+        g.fillStyle = INK;
+        g.font = `700 13px ${MONO}`;
+        g.fillText(this.toast, VIEW_W / 2, 58);
+        g.globalAlpha = 1;
+        g.textAlign = "left";
+      }
+      if (this.paused) this.drawPaused();
+      if (this.flash > 0) {
+        g.fillStyle = this.flashRed
+          ? `rgba(255,60,90,${(this.flash * 0.42).toFixed(3)})`
+          : `rgba(200,240,255,${(this.flash * 0.2).toFixed(3)})`;
+        g.fillRect(0, 0, VIEW_W, VIEW_H);
+      }
+      return;
+    }
     g.fillStyle = "#05070e";
     g.fillRect(0, 0, VIEW_W, VIEW_H);
 
@@ -2722,64 +2804,9 @@ export class Game {
   }
 
   /** Small procedural silhouettes: shape carries role, colour still carries contrast. */
-  private creature(x: number, y: number, r: number, form: string, rgb: string, angle: number, alpha = 1): void {
-    const g = this.ctx;
-    g.save();
-    g.translate(x, y); g.rotate(angle);
-    g.globalAlpha *= alpha;
-    g.strokeStyle = `rgba(${rgb},0.85)`;
-    g.fillStyle = `rgba(${rgb},0.16)`;
-    g.lineWidth = 1.4;
-    if (["faceter", "dislocator", "phason"].includes(form)) {
-      const sides = form === "phason" ? 5 : form === "faceter" ? 4 : 6;
-      const phase = form === "phason" ? this.run.resonance?.psi ?? 0 : 0;
-      g.rotate(phase);
-      g.beginPath();
-      for (let i=0;i<sides;i++) { const a=i*Math.PI*2/sides; if(i)g.lineTo(Math.cos(a)*r,Math.sin(a)*r);else g.moveTo(Math.cos(a)*r,Math.sin(a)*r); }
-      g.closePath();g.fill();g.stroke();
-      if (form === "dislocator") { g.beginPath();g.moveTo(-r,0);g.lineTo(0,-r*.35);g.lineTo(r,r*.4);g.stroke(); }
-    } else if (form === "warden" || form === "sentinel" || form === "husk") {
-      // Articulated plates, open at the joints.
-      for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3;
-        g.beginPath();
-        g.moveTo(Math.cos(a - 0.4) * r * 0.65, Math.sin(a - 0.4) * r * 0.65);
-        g.lineTo(Math.cos(a - 0.28) * r, Math.sin(a - 0.28) * r);
-        g.lineTo(Math.cos(a + 0.28) * r, Math.sin(a + 0.28) * r);
-        g.lineTo(Math.cos(a + 0.4) * r * 0.65, Math.sin(a + 0.4) * r * 0.65);
-        g.closePath(); g.fill(); g.stroke();
-      }
-    } else if (form === "weaver" || form === "ribbon" || form === "splitter") {
-      // A bell and four independent, swimming tendrils.
-      g.beginPath(); g.ellipse(0, -r * 0.15, r * 0.8, r * 0.52, 0, Math.PI, Math.PI * 2);
-      g.quadraticCurveTo(r * 0.4, r * 0.45, -r * 0.8, -r * 0.15);
-      g.fill(); g.stroke();
-      for (let i = 0; i < 4; i++) {
-        const tx = (i - 1.5) * r * 0.38;
-        const sway = Math.sin(this.t * 3 + i * 1.7 + x * 0.01) * r * 0.3;
-        g.beginPath(); g.moveTo(tx, 0);
-        g.bezierCurveTo(tx + sway, r * 0.5, tx - sway, r, tx + sway * 0.5, r * 1.35);
-        g.stroke();
-      }
-    } else {
-      // Segmented swimmer, with four pairs of paddles.
-      for (let i = 0; i < 4; i++) {
-        const cy = (i - 1.5) * r * 0.43;
-        const width = r * (0.65 - Math.abs(i - 1.5) * 0.1);
-        g.beginPath(); g.ellipse(0, cy, width, r * 0.3, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-        for (const sign of [-1, 1]) {
-          const kick = Math.sin(this.t * 5 + i) * r * 0.13;
-          g.beginPath(); g.moveTo(sign * width * 0.8, cy);
-          g.quadraticCurveTo(sign * r, cy + kick, sign * r * 0.9, cy + r * 0.27 + kick);
-          g.stroke();
-        }
-      }
-    }
-    g.fillStyle = "rgba(240,255,255,0.9)";
-    for (const sign of [-1, 1]) {
-      g.beginPath(); g.arc(sign * r * 0.2, -r * 0.38, Math.max(1, r * 0.07), 0, Math.PI * 2); g.fill();
-    }
-    g.restore();
+  private creature(x: number, y: number, r: number, form: string, rgb: string, angle: number, alpha = 1, tier = 0): void {
+    drawBody(this.ctx, form, x, y, r, rgb, angle,
+      { t: this.t, seed: (x * 0.013 + y * 0.007) % 7, wind: 0, strike: false, held: 0, tier }, alpha);
   }
 
   private drawOrganelles(): void {
@@ -3108,6 +3135,17 @@ export class Game {
     g.font = `700 8px ${MONO}`;
     g.textAlign = "center";
     g.fillText(`${(b.omega / 2 / Math.PI / 1e6).toFixed(2)} MHz`, x, y + 26);
+    // ANTINODE II: it can be entered, and the way in is the floor.
+    const beside = Math.hypot(run.you.x - b.x, run.you.y - b.y) < BOUND_REACH * 2.5;
+    if (beside && !run.transit) {
+      const say = run.layer === 0 ? `${this.glyph().rise} SINK INTO IT - BECOME THE BOUND FIELD` : "IT IS IN THE MATTER - GO DOWN TO THE FLOOR";
+      g.font = `700 11px ${MONO}`;
+      const tw = g.measureText(say).width;
+      g.fillStyle = "rgba(4,6,14,0.82)";
+      g.fillRect(x - tw / 2 - 6, y + 31, tw + 12, 14);
+      g.fillStyle = `rgba(${rgb},${(0.75 + 0.25 * Math.sin(this.t * 5)).toFixed(3)})`;
+      g.fillText(run.layer === 0 ? `${this.glyph().rise} SINK INTO IT - BECOME THE BOUND FIELD` : "IT IS IN THE MATTER - GO DOWN TO THE FLOOR", x, y + 40);
+    }
     g.textAlign = "left";
   }
 
@@ -3557,11 +3595,16 @@ export class Game {
       if (e.faction === "motif") {
         drawMotif(g, x, y, r, e.parts[e.parts.length - 1], rgb, e.spin);
       } else {
-        this.creature(x, y, r * 1.8, e.species, rgb, Math.atan2(this.run.you.y - e.y, this.run.you.x - e.x) + Math.PI / 2);
-        g.fillStyle = `rgb(${rgb})`;
-        g.beginPath(); g.arc(x, y, r * 0.6, 0, Math.PI * 2); g.fill();
-        g.fillStyle = "rgba(255,255,255,0.45)";
-        g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.3, 0, Math.PI * 2); g.fill();
+        const kind = e.faction === "beast" ? beast(e.species) : null;
+        // A strike points where it is going; otherwise it watches you.
+        const facing = e.strike > 0 ? Math.atan2(e.sy, e.sx) + Math.PI / 2
+          : Math.atan2(this.run.you.y - e.y, this.run.you.x - e.x) + Math.PI / 2;
+        drawBody(g, e.species, x, y, r * 1.8, rgb, facing, {
+          t: this.t, seed: e.id * 0.37,
+          wind: kind && kind.wind > 0 && e.wind > 0 ? 1 - e.wind / kind.wind : 0,
+          strike: e.strike > 0,
+          held: kind ? Math.min(1, e.held / kind.hold) : 0,
+        });
       }
 
       if (e.faction === "beast") {
@@ -4122,9 +4165,12 @@ export class Game {
     g.fillStyle = glow;
     g.beginPath(); g.arc(x, y, r * 4.5, 0, Math.PI * 2); g.fill();
 
-    const form = companion(run)?.form ?? "strider";
+    // ANTINODE II: the body grows from what you do (game/forms.ts). Until a
+    // habit reaches its pace you wear your companion's form, as before.
+    const grown = formOf(run.habits);
+    const form = grown.tier > 0 ? grown.form : companion(run)?.form ?? "strider";
     const heading = Math.atan2(run.aim.y - you.y, run.aim.x - you.x) + Math.PI / 2;
-    this.creature(x, y, r * 1.65, form, rgb, heading);
+    this.creature(x, y, r * (1.65 + grown.tier * 0.15), form, rgb, heading, 1, grown.tier);
     g.fillStyle = `rgba(${rgb},0.6)`;
     g.beginPath(); g.arc(x, y, r * 0.65, 0, Math.PI * 2); g.fill();
     g.strokeStyle = "#eaffff";

@@ -73,6 +73,7 @@ import {
 } from "./world.js";
 import { type Medium, type Particle, WATER, contrastFactor } from "../src/gorkov.js";
 import { trapPositions } from "../src/fields.js";
+import { type Matter, buildMatter, stepMatter } from "./matter.js";
 
 // ── the space ───────────────────────────────────────────────────────────────
 
@@ -411,6 +412,17 @@ export type Ev =
   | { kind: "step"; x: number; y: number; cells: number }
   | { kind: "lift"; x: number; y: number; group: string }
   | { kind: "freed"; x: number; y: number }
+  /** Antinode II, slice 3: you sank into the bound field and became it. */
+  | { kind: "bound-in"; x: number; y: number }
+  /** And came back out: through the port, or radiated away. */
+  | { kind: "bound-out"; x: number; y: number; escaped: boolean }
+  /** A retune closed the domain you were in around you. */
+  | { kind: "squeezed" }
+  /** A slab carried you to another stratum of the matter. */
+  | { kind: "stratum"; layer: number }
+  /** Something in the matter touched you, or you crushed it by retuning. */
+  | { kind: "touched"; by: "scatterer" | "absorber" | "echo" }
+  | { kind: "crushed"; by: "scatterer" | "absorber" | "echo" }
   | { kind: "dash"; x: number; y: number }
   | { kind: "coil"; x: number; y: number; species: string }
   | { kind: "strike"; x: number; y: number; species: string }
@@ -468,6 +480,12 @@ export interface Habits {
   hops: number;
   /** Seconds spent between planes. */
   between: number;
+  /** Cells placed as buildings. Antinode II, slice 4. */
+  built: number;
+  /** Times you sank into the bound field. Antinode II, slice 3. */
+  dives: number;
+  /** Times you got it out through the port. */
+  escapes: number;
 }
 
 export interface Run {
@@ -484,6 +502,9 @@ export interface Run {
   you: Pilot;
   /** The other field: a mode this world's own lattice will not carry. */
   bound: Bound;
+  /** ANTINODE II, slice 3: while you are inside the matter AS the bound field,
+   *  its state; null in the water. See matter.ts. */
+  matter: Matter | null;
   /** The crystal your buildings make, and its complete gap. Recomputed when
    *  what you have built changes, because it costs sixty milliseconds. */
   crystal: ReturnType<typeof crystalOf>;
@@ -627,6 +648,7 @@ export function startRun(seed = 1, ebb = false): Run {
     you: newPilot(START.x + ARENA_W * 0.3, START.y + ARENA_H * 0.3),
     bound: newBound(world.pitch, world.medium,
       START.x + ARENA_W * 0.72, START.y + ARENA_H * 0.28),
+    matter: null,
     crystal: null,
     gap: null,
     spacing: null,
@@ -655,7 +677,7 @@ export function startRun(seed = 1, ebb = false): Run {
     vesicleCool: 0,
     shots: [],
     flingCool: 0,
-    habits: { flung: 0, hits: 0, hops: 0, between: 0 },
+    habits: { flung: 0, hits: 0, hops: 0, between: 0, built: 0, dives: 0, escapes: 0 },
     assemblies: [],
     chain: null,
     epoch: 0,
@@ -813,10 +835,15 @@ export interface Input {
   rise?: number;
   /** Antinode II. Held: the direction to throw in. Absent or zero, no shot. */
   fire?: { x: number; y: number };
+  /** Antinode II, inside the matter. Held, -1..1: retune your own frequency. */
+  tune?: number;
 }
 
 export function step(run: Run, input: Input, dt: number): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
+  // Inside the matter the water does not exist for you, and it waits: its
+  // clock does not run while you are not in it.
+  if (run.matter) { inMatter(run, input, dt); return; }
   run.t += dt;
   const w = run.wave;
   const you = run.you;
@@ -882,7 +909,7 @@ export function step(run: Run, input: Input, dt: number): void {
 
   // ANTINODE II's two verbs. Changing plane before throwing, so a throw on the
   // frame you leave is refused rather than thrown from no plane at all.
-  if (input.rise) rise(run, input.rise);
+  if (input.rise && !(input.rise < 0 && sinkIntoBound(run))) rise(run, input.rise);
   if (input.fire && (input.fire.x !== 0 || input.fire.y !== 0)) fling(run, input.fire.x, input.fire.y);
 
   // arrivals
@@ -967,6 +994,70 @@ function release(run: Run, dt: number): void {
   } else if (b.held > 0) {
     b.held = Math.max(0, b.held - dt * 0.6);
   }
+}
+
+// ── the matter (Antinode II, slice 3) ──────────────────────────────────────
+
+/** How close to the bound field you must be on the floor to sink into it, m. */
+export const BOUND_REACH = 100e-6;
+/** What getting it out yourself is worth: twice what building it free pays. */
+export const ESCAPE_SCORE = 160;
+
+/**
+ * Sink into the bound field, if you are on it.
+ *
+ * Only from the floor plane, because the field is IN the matter and the floor
+ * is the water touching it; only while it is still bound, because a freed
+ * field has left. Returns false to let the ordinary sink happen (or refuse).
+ */
+export function sinkIntoBound(run: Run): boolean {
+  const b = run.bound;
+  if (b.free || run.matter || run.transit) return false;
+  if (run.phase === "dead" || run.phase === "birth") return false;
+  if (run.layer !== 0) return false;
+  if (Math.hypot(run.you.x - b.x, run.you.y - b.y) > BOUND_REACH) return false;
+  const seed = Math.floor(run.rand() * 0x100000000);
+  run.matter = buildMatter(seed, b.omega, run.world.medium, run.world.pitch);
+  run.habits.dives++;
+  run.events.push({ kind: "bound-in", x: b.x, y: b.y });
+  return true;
+}
+
+/**
+ * A frame inside the matter. The water is frozen; the matter's own rules run
+ * (matter.ts), and its outcome is settled here, in the run's terms.
+ *
+ * Escaping frees the field exactly as a built crystal would, and pays more.
+ * Dissolving costs a point of integrity but never the last one: you radiated
+ * away, nothing held you, and in this game nothing dies except by being held.
+ */
+function inMatter(run: Run, input: Input, dt: number): void {
+  const m = run.matter!;
+  const b = run.bound;
+  for (const e of stepMatter(m, { move: input.move, tune: input.tune, rise: input.rise }, dt)) {
+    if (e.kind === "squeezed") run.events.push({ kind: "squeezed" });
+    else if (e.kind === "lifted") run.events.push({ kind: "stratum", layer: e.layer });
+    else if (e.kind === "lift-refused") run.events.push({ kind: "refuse", x: b.x, y: b.y, text: e.text });
+    else if (e.kind === "touched") run.events.push({ kind: "touched", by: e.by });
+    else if (e.kind === "crushed") run.events.push({ kind: "crushed", by: e.by });
+  }
+  if (!m.outcome) return;
+  const escaped = m.outcome === "escaped";
+  run.matter = null;
+  run.you.x = b.x;
+  run.you.y = b.y;
+  run.iframe = Math.max(run.iframe, 1.5);
+  if (escaped) {
+    b.free = true;
+    b.held = RELEASE_TIME;
+    run.habits.escapes++;
+    run.score += ESCAPE_SCORE;
+    run.integrity = Math.min(maxIntegrity(run), run.integrity + 2);
+    run.events.push({ kind: "freed", x: b.x, y: b.y });
+  } else {
+    run.integrity = Math.max(1, run.integrity - 1);
+  }
+  run.events.push({ kind: "bound-out", x: b.x, y: b.y, escaped });
 }
 
 // ── motion ──────────────────────────────────────────────────────────────────
@@ -2020,6 +2111,7 @@ export function placeCell(run: Run, index: number): PlaceResult {
   run.cells.splice(index, 1);
   run.score += s.strength * 2;
   run.events.push({ kind: "place", x: s.x, y: s.y, group: s.hm });
+  run.habits.built++;
   retune(run);
   return "placed";
 }
