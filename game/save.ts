@@ -442,12 +442,27 @@ function audit(o: Record<string, unknown>): void {
       finite(gap.hi, `run.matter.gaps[${i}].hi`);
     }
     for (const [i, w] of list(m.lifts, "run.matter.lifts").entries()) finite(w, `run.matter.lifts[${i}]`);
+    const spacing = list(m.spacing, "run.matter.spacing");
+    if (spacing.length !== list(m.gaps, "run.matter.gaps").length) throw new SaveError("run.matter.spacing does not match its gaps");
+    for (const [i, a] of spacing.entries()) finite(a, `run.matter.spacing[${i}]`);
+    for (const [i, raw] of list(m.route, "run.matter.route").entries()) {
+      const w = object(raw, `run.matter.route[${i}]`);
+      for (const k of ["layer", "col", "row", "omega"] as const) finite(w[k], `run.matter.route[${i}].${k}`);
+    }
     for (const [i, raw] of list(m.wraiths, "run.matter.wraiths").entries()) {
       const w = object(raw, `run.matter.wraiths[${i}]`);
       if (w.kind !== "scatterer" && w.kind !== "absorber" && w.kind !== "echo") throw new SaveError(`run.matter.wraiths[${i}] is no creature`);
       for (const k of ["x", "y", "tx", "ty", "cool", "held"] as const) finite(w[k], `run.matter.wraiths[${i}].${k}`);
     }
     list(m.trail, "run.matter.trail");
+    if (m.keeper !== null && m.keeper !== undefined) {
+      const k = object(m.keeper, "run.matter.keeper");
+      for (const key of ["layer", "x", "y", "beat", "front"] as const) finite(k[key], `run.matter.keeper.${key}`);
+      for (const [i, raw] of list(k.cores, "run.matter.keeper.cores").entries()) {
+        const c = object(raw, `run.matter.keeper.cores[${i}]`);
+        for (const key of ["col", "row", "band", "held"] as const) finite(c[key], `run.matter.keeper.cores[${i}].${key}`);
+      }
+    }
   }
 }
 

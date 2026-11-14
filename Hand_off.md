@@ -1,17 +1,18 @@
 # Hand-off — Antinode II (the sequel)
 
 ## Resume here
-**Newest close:** 14 November 2026, ~13:30 PST · Claude Code / Opus 5.5 · session `fcd73900`
-**Where things stand:** Slice 3 is built and merged to local `main` (`d96a6c3`): you can sink into the bound field and play *as* it inside the matter (retune to travel, walls are band gaps, strata are crossed at a slab's resonance, creatures die only when held in a wall). Your body now grows a form from your habits (lancer, diver, mason, phantom), each with a perk; every enemy species has its own animated model; the matter hums at your frequency. 410 unit tests and 3 browser suites pass. **Nobody has played any of it**, including slice 2 (the ladder) from 11 November. On GitHub since 14 Nov: https://github.com/9x25dillon/antinode-2 (PRIVATE), `main` level with origin.
+**Newest close:** 14 November 2026, evening PST · Claude Code / Opus 5.5 · session `fcd73900`
+**Where things stand:** Slice 3 is built and merged to local `main` (`d96a6c3`): you can sink into the bound field and play *as* it inside the matter (retune to travel, walls are band gaps, strata are crossed at a slab's resonance, creatures die only when held in a wall). Your body now grows a form from your habits (lancer, diver, mason, phantom), each with a perk; every enemy species has its own animated model; the matter hums at your frequency. Evening: the boss-fight dive exploit is closed, the matter has its own boss (the Keeper, sealing the port with three cores) and lesson cards, and mouse steering inside the matter is fixed. Unit tests and 3 browser suites pass (counts in Project health). **Nobody has played any of it**, including slice 2 (the ladder) from 11 November. On GitHub since 14 Nov: https://github.com/9x25dillon/antinode-2 (PRIVATE), `main` level with origin.
 **Decision needed:** none.
 **Start with:**
 1. `cd ~/antinode-2 && npm run build`, then open `app/antinode.html` in Firefox: the owner prefers it over Chrome.
 2. Ask the owner what happened when they played: where they died, whether the matter made sense, which models don't read.
-3. Fix the boss-fight pause exploit (Next steps 1) before anything else in the matter.
+3. Play one dive all the way to the Keeper; tune from what you see (Next steps 1–2).
 
 ## Progress track (newest first)
 | Date | Session | Shipped (hash / PR) | State after |
 |---|---|---|---|
+| 2026-11-14 | Opus 5.5 `fcd73900` | Evening: dive refused in fights; the Keeper; matter lessons; mouse steering on the board; audit | Matter has a boss and an ending. Unplayed |
 | 2026-11-14 | Opus 5.5 `fcd73900` | `d96a6c3` perks per form; matter hum; batched model strokes | Forms change play, not just looks. Unplayed |
 | 2026-11-14 | Opus 5.5 `fcd73900` | `bdb85f0` slice 3 "into the matter"; forms from habits; model per species; save v4 | Matter playable end to end in tests and a browser. Unplayed |
 | 2026-11-11 | Opus 5.5 `42098115` | Slice 2, the ladder (`src/platonic.ts`, `game/protein.ts`, `app/life.ts`); save v2 | Chains, folding, T/O/I shells, capsid replicates. Unplayed |
@@ -31,6 +32,9 @@
 - 2026-11-14 **Creatures die only when HELD in a wall for 0.6 s** (`CRUSH_TIME`), longer than a full-speed sweep takes to cross a gap. Rejected: instant crush, because bots killed 7–9 of 11 per map by accident.
 - 2026-11-14 **A touched scatterer scatters ≥5 tiles away.** Rejected: knock-back recoil, because in a one-tile corridor you kept catching it and took 4–5 hits (a bot dissolved on seed 36).
 - 2026-11-14 **Dissolving costs 1 integrity but never the last:** nothing held you, and nothing dies except by being held.
+- 2026-11-14 **Dives are refused during a fight** rather than letting the water run: your body has left the water, so a running king would have nothing to fight. Rejected: running water.
+- 2026-11-14 **The Keeper is the matter's boss, not a per-plane throne:** one throne per plane means refactoring the single `run.throne` (49 references in `run.ts`) before anyone has played the current fight. The Keeper lives entirely in `game/matter.ts`. Rejected for now: per-plane thrones.
+- 2026-11-14 **Cores crack only from within 3.5 tiles,** so the Keeper is a place you go to, not a frequency you dial from anywhere.
 - 2026-11-14 **Mason perk is +25%/+50%, not ×2:** structure strength drives discharge damage to the king.
 - 2026-11-14 **Work went on a branch first,** then fast-forwarded to `main` at wrap-up. Earlier history was direct to `main`; either is fine for this repo.
 - 2026-11-11 decisions still stand: new repo/package/save slot so Antinode 1 is never touched; keep the physics rule; flOw and Geometry Wars inspire mechanics and feel only; plane 0 is the world's own water; motif cap 900; save version bumps always come with a migration. Full reasons in `Hand_off-2026-11-11-claude-opus.md`.
@@ -45,7 +49,7 @@
 
 ## Open questions (settle these first)
 - Is the matter fun, and is it readable without the doc? Settle by the owner playing one dive.
-- Does the boss fight need sinking blocked, or should the water keep running while you are in the matter? Owner's call; see Next steps 1.
+- Is the Keeper too easy? A bot cracks all three cores from the vault every time; a human's slower tuning and the pulses are the only pressure. Settle by playing.
 - Does it hold frame rate on the Pixel? New models cost about +2 ms a frame with 120 beasts, software-rendered. Unmeasured on device.
 - Does the hum sound right? Headless browsers play no audio; nobody has heard it.
 - Does the dive work during a Resonant Expedition? Not tested.
@@ -56,20 +60,18 @@
 - **~/kgirl-teach/isentrope** (not a git repo): an unfinished drill trainer for a different project (Isentrope chiller console); parked. See memory `project_isentrope`.
 
 ## Project health
-- Checks (run by hand at ~13:00 PST on `d96a6c3`): typecheck PASS (both configs); `npm test` 410/410 PASS (~8 min on 4 cores; `checks.sh --run` cuts it off at 300 s, so run `npm test` directly); browser suites PASS: `matter` 13, `sequel` 16, `drifter-phone` 16.
+- Checks (run by hand, evening 14 Nov): typecheck PASS (both configs); `npm test` 416/416 PASS (~5 min on 4 cores; `checks.sh --run` cuts it off at 300 s, so run `npm test` directly); browser suites PASS: `matter` 14, `sequel` 16, `drifter-phone` 16.
 - Run browser suites with `PLAYWRIGHT_MODULE=/home/kill/astro-aae/frontend/node_modules/playwright/index.mjs CHROMIUM_PATH=/usr/bin/chromium taskset -c 0-3 node test/<name>.browser.mjs`.
 - Fragile spots:
-  - `game/run.ts:1017` lets you sink in during `reign`, and `run.ts:847` freezes the whole water, so a dive is a free pause in a boss fight.
-  - The save audit (`game/save.ts:425`) does not check `matter.spacing` or `matter.route`; a corrupt `spacing` would draw "NaN µm" on the dial (`app/matter-view.ts:296`).
+  - The browser test hard-codes the matter board layout (53 px tiles from (105, 64) in the 900×660 view, `test/matter.browser.mjs`); change `board()` in `app/matter-view.ts` and that check must follow.
   - Scatterer wandering uses a sine hash of position and time (`game/matter.ts:636`): deterministic and saveable, but not a proper random stream.
   - Android `build.sh` still signs with Antinode 1's key in `~/.config/antinode`. Choose a separate key before any upload.
 
 ## Next steps, in order
-1. Close the pause exploit: refuse `sinkIntoBound` while `run.phase === "reign"` (add a refusal toast), with a test in `test/matter.test.ts`. Ask the owner first if they would rather the water keep running.
-2. Owner playtest of slices 1b, 2 and 3 on desktop, then the Pixel. Ask where they died and what was confusing.
-3. Tune from that: leak rates and the creature numbers in `game/matter.ts`, perk sizes in `game/forms.ts`.
-4. Matter polish: a first-dive tutorial line per rule (wall, leak, slab, crush), and the touch layout check on a real phone.
-5. Bosses per plane (roadmap in `docs/SEQUEL.md`), then super structures across planes.
+1. Owner playtest of slices 1b, 2 and 3 on desktop, then the Pixel. Ask where they died and what was confusing.
+2. Tune from that: leak rates, creature and Keeper numbers in `game/matter.ts`, perk sizes in `game/forms.ts`.
+3. Matter polish: the touch layout check on a real phone (lesson cards are in).
+4. Bosses per plane in the water (roadmap in `docs/SEQUEL.md`; needs the throne refactor), then super structures across planes.
 
 ## One-shot check
     bash ~/.claude/skills/hanoffed/scripts/scan.sh --root ~/antinode-2
@@ -88,4 +90,4 @@
 See `~/.claude/skills/hanoffed/vocabulary.md`. Newest: degenerate strategy, thermal throttling (Claude Opus 5.5, 2026-11-14).
 
 ## Opening prompt for next session (edit the brackets)
-> Read `~/antinode-2/Hand_off.md` and run its one-shot check. I played it: [where I died / what the matter felt like / which creatures I couldn't read]. Fix the boss-fight dive exploit first, then [tune what I reported / bosses per plane]. Stipulate: live work, make it drastic. When we wrap up: /hanoffed ~/antinode-2.
+> Read `~/antinode-2/Hand_off.md` and run its one-shot check. I played it: [where I died / what the matter felt like / which creatures I couldn't read]. Tune what I reported first, then [bosses per plane / more matter]. Stipulate: live work, make it drastic. When we wrap up: /hanoffed ~/antinode-2.

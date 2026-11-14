@@ -11,12 +11,12 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
 import {
-  type Matter, type Wraith, ABSORB_RATE, CRUSH_GAIN, CRUSH_TIME, ECHO_DELAY, SCATTER_HIT, BAND_CENTRES, COLS, CRYSTAL, LEAK_BASE, LIFT_RATIOS, LIFT_TIME, OPEN, PORT, ROWS, SOLID, SQUEEZE,
+  type Matter, type Wraith, KEEPER_REACH, PULSE_EVERY, PULSE_HIT, PULSE_SPEED, ABSORB_RATE, CRUSH_GAIN, CRUSH_TIME, ECHO_DELAY, SCATTER_HIT, BAND_CENTRES, COLS, CRYSTAL, LEAK_BASE, LIFT_RATIOS, LIFT_TIME, OPEN, PORT, ROWS, SOLID, SQUEEZE,
   STRATA, buildMatter, crystalTypes, leakRate, liftFrequencies, openSides, solvable, stepMatter, wallAt,
 } from "../game/matter.js";
 import { boundFrequency } from "../game/bound.js";
 import {
-  type Input, type Run, ARENA_W, ARENA_H, BOUND_REACH, ESCAPE_SCORE, START, startRun, step, suspension,
+  type Input, type Run, ARENA_W, ARENA_H, BOUND_REACH, ESCAPE_SCORE, START, diveRefusal, startRun, step, suspension,
 } from "../game/run.js";
 import { restore, serialise, snapshot } from "../game/save.js";
 
@@ -83,6 +83,15 @@ function playRoute(m: Matter): string[] {
     if (m.outcome) return log;
     walkTo(m, w.col, w.row, log);
     if (m.outcome) return log;
+    // At the top stratum's middle vault: crush the Keeper's three cores, one band each.
+    if (i === 2 * (STRATA - 1) && m.keeper) {
+      for (const c of m.keeper.cores) {
+        tuneTo(m, BAND_CENTRES[c.band] * OMEGA0, log);
+        for (let t = 0; t < 1 && m.keeper && c.alive && !m.outcome; t += DT) {
+          for (const e of stepMatter(m, { move: { x: 0, y: 0 } }, DT)) log.push(e.kind);
+        }
+      }
+    }
     const endOfStratum = i % 2 === 1 && w.layer < STRATA - 1;
     if (endOfStratum) {
       tuneTo(m, m.lifts[w.layer], log);
@@ -103,7 +112,7 @@ function handMade(fill: number): Matter {
     return c === 0 || r === 0 || c === COLS - 1 || r === ROWS - 1 ? SOLID : fill;
   }));
   m.x = 6.5; m.y = 4.5; m.layer = 0; m.coherence = 1; m.lift = null; m.outcome = null;
-  m.wraiths = []; m.trail = [];
+  m.wraiths = []; m.trail = []; m.keeper = null;
   m.omega = OMEGA0;
   return m;
 }
@@ -440,4 +449,89 @@ test("your echo follows ECHO_DELAY behind you, and catches you if you stop", () 
   const ev: string[] = [];
   for (let i = 0; i < 60 * 4 && !ev.includes("touched"); i++) ev.push(...stepMatter(m, IDLE_M, DT).map((e) => e.kind));
   assert.ok(ev.includes("touched"), "standing still, your echo never reached you");
+});
+
+test("you cannot dive into the matter during a fight, and the game says why", () => {
+  const run = onTheBound(11);
+  run.phase = "reign";
+  assert.match(diveRefusal(run) ?? "", /FIGHT/);
+  step(run, { ...IDLE, rise: -1 }, DT);
+  assert.equal(run.matter, null, "a dive froze the king");
+  run.phase = "settle";
+  assert.equal(diveRefusal(run), null);
+  step(run, { ...IDLE, rise: -1 }, DT);
+  assert.ok(run.matter, "out of a fight, the dive still works");
+});
+
+test("a save whose matter has a corrupted lattice spacing is refused", () => {
+  const run = onTheBound(12);
+  step(run, { ...IDLE, rise: -1 }, DT);
+  const file = JSON.parse(serialise(snapshot(run, { build: "test", savedAt: "2026-11-14T00:00:00Z" })));
+  file.run.matter.spacing = [1, 2];
+  assert.throws(() => restore(JSON.stringify(file)), /spacing/);
+});
+
+// ── the Keeper ──────────────────────────────────────────────────────────────
+
+test("every map seats a Keeper on the top stratum: three cores, one per band, within reach of its vault", () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const m = buildMatter(seed, OMEGA0, WATER, PITCH);
+    const k = m.keeper!;
+    assert.ok(k && k.layer === STRATA - 1, `seed ${seed}: no keeper`);
+    assert.deepEqual(k.cores.map((c) => c.band).sort(), [0, 1, 2]);
+    const vault = m.route[2 * (STRATA - 1)];
+    for (const c of k.cores) {
+      assert.ok(Math.hypot(c.col - vault.col, c.row - vault.row) <= KEEPER_REACH, `seed ${seed}: a core is out of reach`);
+      assert.equal(m.tiles[k.layer][c.row * COLS + c.col], CRYSTAL + c.band);
+    }
+  }
+});
+
+test("the port is a wall while the Keeper stands, and opens when its last core cracks", () => {
+  const m = buildMatter(2, OMEGA0, WATER, PITCH);
+  const port = m.route[m.route.length - 1];
+  assert.ok(wallAt(m, port.layer, port.col, port.row), "the port was open with the Keeper alive");
+  const vault = m.route[2 * (STRATA - 1)];
+  m.layer = STRATA - 1; m.x = vault.col + 0.5; m.y = vault.row + 0.5; m.wraiths = [];
+  const ev: string[] = [];
+  for (const c of [...m.keeper!.cores]) {
+    m.omega = BAND_CENTRES[c.band] * OMEGA0;
+    for (let i = 0; i < 60 && m.keeper && c.alive; i++) ev.push(...stepMatter(m, { move: { x: 0, y: 0 } }, DT).map((e) => e.kind));
+  }
+  assert.equal(ev.filter((e) => e === "core-crushed").length, 3);
+  assert.ok(ev.includes("keeper-down"));
+  assert.equal(m.keeper, null);
+  assert.ok(!wallAt(m, port.layer, port.col, port.row), "the port stayed shut");
+});
+
+test("a core out of reach cannot be crushed, however long you hold its band", () => {
+  const m = buildMatter(3, OMEGA0, WATER, PITCH);
+  const c = m.keeper!.cores[0];
+  m.layer = STRATA - 1; m.wraiths = [];
+  // A spot on the stratum that is far from the core: the opposite corner.
+  m.x = c.col < COLS / 2 ? COLS - 1.5 : 1.5; m.y = c.row < ROWS / 2 ? ROWS - 1.5 : 1.5;
+  m.coherence = 1e9;
+  m.omega = BAND_CENTRES[c.band] * OMEGA0;
+  for (let i = 0; i < 180; i++) stepMatter(m, { move: { x: 0, y: 0 } }, DT);
+  assert.ok(c.alive);
+});
+
+test("a pulse is telegraphed, then hits you in a corridor but not in a dead end", () => {
+  const hit = (sealedSides: number) => {
+    const m = handMade(SOLID);
+    m.layer = STRATA - 1;
+    for (let c = 2; c <= 10; c++) set(m, m.layer, c, 4, OPEN);
+    if (sealedSides === 1) set(m, m.layer, 7, 4, SOLID);          // make (6,4) a dead end
+    m.keeper = { layer: m.layer, cores: [{ col: 1, row: 1, band: 0, held: 0, alive: true }], x: 2.5, y: 4.5,
+      beat: PULSE_EVERY, front: -1, struck: false };
+    m.x = 6.5; m.y = 4.5;
+    const ev: string[] = [];
+    const before = m.coherence;
+    for (let t = 0; t < PULSE_EVERY + 6 / PULSE_SPEED + 0.5; t += DT) ev.push(...stepMatter(m, { move: { x: 0, y: 0 } }, DT).map((e) => e.kind));
+    return { ev, lost: before - m.coherence };
+  };
+  const corridor = hit(2), deadEnd = hit(1);
+  assert.ok(corridor.ev.includes("pulse-wind") && corridor.ev.indexOf("pulse-wind") < corridor.ev.indexOf("touched"));
+  assert.ok(corridor.lost >= PULSE_HIT, `corridor lost ${corridor.lost}`);
+  assert.ok(!deadEnd.ev.includes("touched"), "a dead end did not shelter you");
 });

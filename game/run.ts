@@ -422,7 +422,11 @@ export type Ev =
   /** A slab carried you to another stratum of the matter. */
   | { kind: "stratum"; layer: number }
   /** Something in the matter touched you, or you crushed it by retuning. */
-  | { kind: "touched"; by: "scatterer" | "absorber" | "echo" }
+  | { kind: "touched"; by: "scatterer" | "absorber" | "echo" | "pulse" }
+  /** The Keeper on stratum 3: a pulse winding up, a core cracked, and it falling. */
+  | { kind: "pulse-wind" }
+  | { kind: "core-crushed"; left: number }
+  | { kind: "keeper-down" }
   | { kind: "crushed"; by: "scatterer" | "absorber" | "echo" }
   | { kind: "dash"; x: number; y: number }
   | { kind: "coil"; x: number; y: number; species: string }
@@ -1015,6 +1019,9 @@ export function sinkIntoBound(run: Run): boolean {
   const b = run.bound;
   if (b.free || run.matter || run.transit) return false;
   if (run.phase === "dead" || run.phase === "birth") return false;
+  // Not during a fight: the water stops while you are in the matter, so a dive
+  // would be a free pause with the king frozen mid-swing.
+  if (run.phase === "reign") return false;
   if (run.layer !== 0) return false;
   if (Math.hypot(run.you.x - b.x, run.you.y - b.y) > BOUND_REACH) return false;
   const seed = Math.floor(run.rand() * 0x100000000);
@@ -1022,6 +1029,18 @@ export function sinkIntoBound(run: Run): boolean {
   run.habits.dives++;
   run.events.push({ kind: "bound-in", x: b.x, y: b.y });
   return true;
+}
+
+/**
+ * Why a dive would be refused right here, for the player to read; null when
+ * you are not on the field or nothing stops you.
+ */
+export function diveRefusal(run: Run): string | null {
+  const b = run.bound;
+  if (b.free || run.layer !== 0) return null;
+  if (Math.hypot(run.you.x - b.x, run.you.y - b.y) > BOUND_REACH) return null;
+  if (run.phase === "reign") return "THE KING HOLDS THE WATER · NO DIVING INTO THE MATTER DURING A FIGHT";
+  return null;
 }
 
 /**
@@ -1042,6 +1061,8 @@ function inMatter(run: Run, input: Input, dt: number): void {
     else if (e.kind === "lift-refused") run.events.push({ kind: "refuse", x: b.x, y: b.y, text: e.text });
     else if (e.kind === "touched") run.events.push({ kind: "touched", by: e.by });
     else if (e.kind === "crushed") run.events.push({ kind: "crushed", by: e.by });
+    else if (e.kind === "pulse-wind" || e.kind === "keeper-down") run.events.push({ kind: e.kind });
+    else if (e.kind === "core-crushed") run.events.push({ kind: "core-crushed", left: e.left });
   }
   if (!m.outcome) return;
   const escaped = m.outcome === "escaped";

@@ -152,6 +152,47 @@ export const CRUSH_GAIN = 0.08;
 export const CRUSH_TIME = 0.6;
 /** After a touch, how long before it can touch you again, s. */
 export const TOUCH_COOL = 2.5;
+
+// ── the Keeper (stratum 3) ──────────────────────────────────────────────────
+//
+// The port does not open for free. Three cores pin it shut, each sitting in a
+// domain of a different band near the top stratum's middle vault — the one
+// place up there that is sealed at every tuning. Each core is crushed the
+// matter's way, held in a wall for CRUSH_TIME, but only from within
+// KEEPER_REACH: your frequency walls the whole stratum, but a mode only DRIVES
+// what is near it. So you cycle through all three bands, and every band you
+// leave is a corridor you just opened. While any core lives the Keeper pulses,
+// and a pulse only misses you in a dead end or a sealed pocket. Gameplay, all of it.
+
+export const KEEPER_REACH = 3.5;
+/** Seconds between pulses, and the wind-up that telegraphs one. */
+export const PULSE_EVERY = 5;
+export const PULSE_WIND = 1.0;
+/** How fast a pulse front travels, tiles/s, how far it goes, and what it costs. */
+export const PULSE_SPEED = 5;
+export const PULSE_RANGE = 7;
+export const PULSE_HIT = 0.12;
+/** Each live core drains this per second within CORE_REACH. */
+export const CORE_DRAIN = 0.03;
+export const CORE_REACH = 2.5;
+/** What bringing the Keeper down gives back. */
+export const KEEPER_GAIN = 0.3;
+
+export interface Core { col: number; row: number; band: number; held: number; alive: boolean }
+
+export interface Keeper {
+  layer: number;
+  cores: Core[];
+  /** Its centre, tiles: where its body is drawn and its pulses start. */
+  x: number;
+  y: number;
+  /** Seconds to the next pulse's wind-up ending; negative while a front is out. */
+  beat: number;
+  /** Radius of the pulse front in flight, tiles, or -1. */
+  front: number;
+  /** Whether this front already hit you. */
+  struck: boolean;
+}
 /** Contact distance, tiles. */
 export const TOUCH = 0.55;
 
@@ -191,6 +232,8 @@ export interface Matter {
   wraiths: Wraith[];
   /** Where you have been, sampled, for your echo to follow. */
   trail: Array<{ x: number; y: number; layer: number; t: number }>;
+  /** The port's guardian, or null once it is down (or on a map without one). */
+  keeper: Keeper | null;
   t: number;
   outcome: "escaped" | "dissolved" | null;
 }
@@ -198,7 +241,10 @@ export interface Matter {
 /** What the matter reports back. The run turns these into its own events. */
 export type MatterEv =
   | { kind: "squeezed" }
-  | { kind: "touched"; by: WraithKind }
+  | { kind: "touched"; by: WraithKind | "pulse" }
+  | { kind: "pulse-wind" }
+  | { kind: "core-crushed"; left: number }
+  | { kind: "keeper-down" }
   | { kind: "crushed"; by: WraithKind; x: number; y: number }
   | { kind: "lifted"; layer: number }
   | { kind: "lift-refused"; text: string }
@@ -263,7 +309,9 @@ export function tileAt(m: Matter, layer: number, col: number, row: number): numb
 export function wallAt(m: Matter, layer: number, col: number, row: number, omega = m.omega): boolean {
   const t = tileAt(m, layer, col, row);
   if (t === SOLID) return true;
-  if (t === OPEN || t === PORT) return false;
+  // While the Keeper stands, its cores pin the port shut.
+  if (t === PORT) return !!m.keeper && m.keeper.layer === layer;
+  if (t === OPEN) return false;
   const g = m.gaps[t - CRYSTAL];
   return omega > g.lo && omega < g.hi;
 }
@@ -366,10 +414,11 @@ export function buildMatter(seed: number, omega0: number, medium: Medium, pitch:
     const m: Matter = {
       omega0, omega: BAND_CENTRES[1] * omega0, gaps, spacing, lifts, tiles,
       x: start.col + 0.5, y: start.row + 0.5, layer: 0, coherence: 1,
-      lift: null, route, t: 0, outcome: null, wraiths: [], trail: [],
+      lift: null, route, t: 0, outcome: null, wraiths: [], trail: [], keeper: null,
     };
     m.omega = route[0].omega;
     if (!solvable(m)) continue;
+    if (!guard(m, rand)) continue;
     populate(m, rand);
     return m;
   }
@@ -377,6 +426,90 @@ export function buildMatter(seed: number, omega0: number, medium: Medium, pitch:
 }
 
 type Cell = { col: number; row: number };
+
+/**
+ * Seat the Keeper: three cores, one per band, in domains within reach of the
+ * top stratum's middle vault (route[4]) but never on the corridor or its walls,
+ * so the route itself is unchanged. A noise tile is re-cut to the band it needs.
+ * The map must still be solvable with the cores gone (the port opens then), and
+ * every core must be crushable from the vault.
+ */
+function guard(m: Matter, rand: () => number): boolean {
+  const l = STRATA - 1;
+  const vault = m.route[2 * l];
+  const layer = m.tiles[l];
+  const isOpen = (c: number, r: number) => layer[r * COLS + c] === OPEN || layer[r * COLS + c] === PORT;
+  const besideOpen = (c: number, r: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => {
+    const cc = c + dc, rr = r + dr;
+    return cc >= 0 && rr >= 0 && cc < COLS && rr < ROWS && isOpen(cc, rr);
+  });
+  const spots: Cell[] = [];
+  for (let r = 1; r < ROWS - 1; r++) {
+    for (let c = 1; c < COLS - 1; c++) {
+      const d = Math.hypot(c - vault.col, r - vault.row);
+      if (d < 1.5 || d > KEEPER_REACH - 0.6) continue;
+      if (isOpen(c, r) || besideOpen(c, r)) continue;   // not on a corridor, not one of its walls
+      spots.push({ col: c, row: r });
+    }
+  }
+  if (spots.length < 3) return false;
+  const cores: Core[] = [];
+  const bands = [0, 1, 2];
+  for (const band of bands) {
+    const c = spots.splice(Math.floor(rand() * spots.length), 1)[0];
+    layer[c.row * COLS + c.col] = CRYSTAL + band;
+    cores.push({ col: c.col, row: c.row, band, held: 0, alive: true });
+  }
+  const cx = cores.reduce((a, c) => a + c.col + 0.5, 0) / 3, cy = cores.reduce((a, c) => a + c.row + 0.5, 0) / 3;
+  m.keeper = null;
+  if (!solvable(m)) return false;
+  m.keeper = { layer: l, cores, x: cx, y: cy, beat: PULSE_EVERY, front: -1, struck: false };
+  return true;
+}
+
+/** The Keeper's turn: cores held in walls near you crack, the rest drain you, and it pulses. */
+function keep(m: Matter, dt: number, ev: MatterEv[]): void {
+  const k = m.keeper;
+  if (!k || m.layer !== k.layer) return;
+  for (const c of k.cores) {
+    if (!c.alive) continue;
+    const d = Math.hypot(c.col + 0.5 - m.x, c.row + 0.5 - m.y);
+    const walled = d <= KEEPER_REACH && wallAt(m, k.layer, c.col, c.row);
+    c.held = walled ? c.held + dt : Math.max(0, c.held - dt * 2);
+    if (c.held >= CRUSH_TIME) {
+      c.alive = false;
+      m.coherence = Math.min(1, m.coherence + CRUSH_GAIN);
+      ev.push({ kind: "core-crushed", left: k.cores.filter((q) => q.alive).length });
+    } else if (d < CORE_REACH) {
+      m.coherence -= CORE_DRAIN * dt;
+    }
+  }
+  if (k.cores.every((c) => !c.alive)) {
+    m.keeper = null;
+    m.coherence = Math.min(1, m.coherence + KEEPER_GAIN);
+    ev.push({ kind: "keeper-down" });
+    return;
+  }
+  // The pulse: a wind-up you can read, then a front that sweeps outward.
+  if (k.front < 0) {
+    const was = k.beat;
+    k.beat -= dt;
+    if (was > PULSE_WIND && k.beat <= PULSE_WIND) ev.push({ kind: "pulse-wind" });
+    if (k.beat <= 0) { k.front = 0; k.struck = false; }
+    return;
+  }
+  k.front += PULSE_SPEED * dt;
+  const d = Math.hypot(m.x - k.x, m.y - k.y);
+  if (!k.struck && Math.abs(d - k.front) < 0.5) {
+    k.struck = true;
+    // A dead end or a sealed pocket is a resonator that shrugs the front off.
+    if (openSides(m, m.layer, Math.floor(m.x), Math.floor(m.y)) > 1) {
+      m.coherence -= PULSE_HIT;
+      ev.push({ kind: "touched", by: "pulse" });
+    }
+  }
+  if (k.front > PULSE_RANGE) { k.front = -1; k.beat = PULSE_EVERY; }
+}
 
 /**
  * Put life in it: per stratum, scatterers on open tiles away from where you
@@ -490,6 +623,14 @@ function carve(layer: number[], legA: Cell[], bA: number, legB: Cell[], bB: numb
  * this is the check that nothing carved later closed it.
  */
 export function solvable(m: Matter): boolean {
+  // The Keeper's seal is not a wall for this question: `guard` only seats one
+  // whose cores can all be crushed from the top vault, which is on the route.
+  const keeper = m.keeper;
+  m.keeper = null;
+  try { return reachable(m); } finally { m.keeper = keeper; }
+}
+
+function reachable(m: Matter): boolean {
   const tunings = [...BAND_CENTRES.map((k) => k * m.omega0), ...m.lifts];
   const start = { l: m.layer, c: Math.floor(m.x), r: Math.floor(m.y) };
   const seen = new Set<string>();
@@ -698,6 +839,7 @@ export function stepMatter(m: Matter, input: MatterInput, dt: number): MatterEv[
   const rate = leakRate(m, m.layer, Math.floor(m.x), Math.floor(m.y));
   m.coherence = Math.min(1, m.coherence + (rate < 0 ? rate * (input.leak ?? 1) : rate) * dt);
   live(m, dt, ev);
+  keep(m, dt, ev);
 
   if (tileAt(m, m.layer, Math.floor(m.x), Math.floor(m.y)) === PORT) {
     m.outcome = "escaped";

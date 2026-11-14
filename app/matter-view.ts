@@ -7,7 +7,7 @@
 // you are drawn as a standing wave that sheds rings when it is radiating away.
 
 import {
-  type Matter, type Wraith, ABSORB_REACH, COLS, CRUSH_TIME, CRYSTAL, LIFT_TOL, OPEN, PORT, ROWS, SOLID, STRATA, TUNE_MAX, TUNE_MIN,
+  type Matter, type Wraith, ABSORB_REACH, COLS, CRUSH_TIME, PULSE_WIND, CRYSTAL, LIFT_TOL, OPEN, PORT, ROWS, SOLID, STRATA, TUNE_MAX, TUNE_MIN,
   leakRate, onLift, openSides, tileAt, wallAt,
 } from "../game/matter.js";
 
@@ -48,6 +48,12 @@ function dust(g: CanvasRenderingContext2D, w: number, h: number, t: number): voi
   }
 }
 
+/** A view-pixel position, as board coordinates in tiles (for mouse steering). */
+export function tileUnder(vx: number, vy: number, w: number, h: number): { x: number; y: number } {
+  const B = board(w, h);
+  return { x: (vx - B.x) / B.s, y: (vy - B.y) / B.s };
+}
+
 /** The map's frame on screen: the board leaves room for the HUD above and the dial below. */
 function board(w: number, h: number): { x: number; y: number; s: number } {
   const top = 64, bottom = 118;
@@ -73,6 +79,7 @@ export function drawMatter(g: CanvasRenderingContext2D, m: Matter, w: number, h:
   }
   tiles(g, m, layer, B, t, false, flipped);
   for (const wr of m.wraiths) if (wr.alive && wr.layer === layer) creature(g, m, wr, B, t);
+  if (m.keeper && m.keeper.layer === layer) keeper(g, m, B, t);
   you(g, m, B, t);
   hud(g, m, w, h, t);
   dial(g, m, w, h);
@@ -101,6 +108,19 @@ function tiles(g: CanvasRenderingContext2D, m: Matter, layer: number, B: { x: nu
       }
       g.fillStyle = "#07091a";
       g.fillRect(x, y, s, s);
+      if (v === PORT && !ghost && m.keeper && m.keeper.layer === layer) {
+        // Sealed: a lattice of bars across it, humming with the cores.
+        g.fillStyle = "#120d04";
+        g.fillRect(x, y, s, s);
+        g.strokeStyle = `rgba(255,214,120,${(0.6 + 0.3 * Math.sin(t * 5)).toFixed(3)})`;
+        g.lineWidth = 2;
+        g.beginPath();
+        for (let q = 1; q < 4; q++) { g.moveTo(x + (q * s) / 4, y + 3); g.lineTo(x + (q * s) / 4, y + s - 3); }
+        g.moveTo(x + 3, y + s / 2); g.lineTo(x + s - 3, y + s / 2);
+        g.stroke();
+        g.strokeRect(x + 2, y + 2, s - 4, s - 4);
+        continue;
+      }
       if (v === PORT) {
         const p = 0.5 + 0.5 * Math.sin(t * 4);
         const grad = g.createRadialGradient(x + s / 2, y + s / 2, 2, x + s / 2, y + s / 2, s * 0.7);
@@ -276,6 +296,13 @@ function hud(g: CanvasRenderingContext2D, m: Matter, w: number, _h: number, t: n
   g.font = `700 10px ${MONO}`;
   g.fillStyle = open > 2 ? "rgba(255,120,140,0.95)" : "rgba(170,255,226,0.85)";
   g.fillText(msg, bx + bw + 120, by + 9);
+  if (m.keeper && m.keeper.layer === m.layer) {
+    const left = m.keeper.cores.filter((c) => c.alive).length;
+    g.fillStyle = `rgba(255,214,120,${(0.75 + 0.25 * Math.sin(t * 4)).toFixed(3)})`;
+    g.textAlign = "right";
+    g.fillText(`PORT SEALED · ${left} CORE${left === 1 ? "" : "S"} LEFT`, w - 20, 64);
+    g.textAlign = "left";
+  }
 }
 
 /** The tuning dial: every gap on the map, both slabs, and you. */
@@ -294,6 +321,18 @@ function dial(g: CanvasRenderingContext2D, m: Matter, w: number, h: number): voi
     g.font = `700 9px ${MONO}`;
     g.textAlign = "center";
     g.fillText(`${(m.spacing[i] * 1e6).toFixed(0)} µm WALLS`, (a + b) / 2, y + 26);
+  }
+  // The Keeper's cores, on the band each one needs.
+  if (m.keeper && m.keeper.layer === m.layer) {
+    for (const c of m.keeper.cores) {
+      if (!c.alive) continue;
+      const gap = m.gaps[c.band];
+      const cx = (at(gap.lo) + at(gap.hi)) / 2;
+      g.fillStyle = `rgba(${TYPE_RGB[c.band]},1)`;
+      g.beginPath(); g.moveTo(cx, y + 16); g.lineTo(cx - 5, y + 24); g.lineTo(cx + 5, y + 24); g.closePath(); g.fill();
+      g.font = `700 8px ${MONO}`; g.textAlign = "center";
+      g.fillText("CORE", cx, y + 34);
+    }
   }
   // Slabs: only the ones you could use from here.
   for (const [i, lift] of m.lifts.entries()) {
@@ -399,4 +438,80 @@ function creature(g: CanvasRenderingContext2D, m: Matter, w: Wraith, B: { x: num
     g.beginPath(); g.arc(0, 0, s * 0.46, -Math.PI / 2, -Math.PI / 2 + held * Math.PI * 2); g.stroke();
   }
   g.restore();
+}
+
+/** The Keeper: a three-lobed body tethered to its cores, and its pulse. */
+function keeper(g: CanvasRenderingContext2D, m: Matter, B: { x: number; y: number; s: number }, t: number): void {
+  const k = m.keeper!;
+  const s = B.s;
+  const kx = B.x + k.x * s, ky = B.y + k.y * s;
+  const alive = k.cores.filter((c) => c.alive);
+
+  // tethers, then cores
+  for (const c of k.cores) {
+    if (!c.alive) continue;
+    const cx = B.x + (c.col + 0.5) * s, cy = B.y + (c.row + 0.5) * s;
+    const rgb = TYPE_RGB[c.band];
+    g.strokeStyle = `rgba(${rgb},0.45)`;
+    g.lineWidth = 2;
+    g.setLineDash([5, 5]);
+    g.lineDashOffset = -t * 25;
+    g.beginPath(); g.moveTo(kx, ky); g.lineTo(cx, cy); g.stroke();
+    g.setLineDash([]);
+    const beat = 1 + 0.12 * Math.sin(t * 6 + c.band * 2);
+    g.fillStyle = `rgba(${rgb},0.9)`;
+    g.beginPath();
+    // a heart of three petals, its band's colour
+    for (let i = 0; i < 3; i++) {
+      const a = t * 1.5 + (i * Math.PI * 2) / 3;
+      g.moveTo(cx, cy);
+      g.arc(cx + Math.cos(a) * s * 0.12 * beat, cy + Math.sin(a) * s * 0.12 * beat, s * 0.13 * beat, 0, Math.PI * 2);
+    }
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.9)";
+    g.beginPath(); g.arc(cx, cy, s * 0.06, 0, Math.PI * 2); g.fill();
+    if (c.held > 0) {
+      g.strokeStyle = "rgba(255,255,255,0.95)";
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(cx, cy, s * 0.38, -Math.PI / 2, -Math.PI / 2 + Math.min(1, c.held / CRUSH_TIME) * Math.PI * 2); g.stroke();
+    }
+  }
+
+  // the body: one lobe per living core, turning, and an eye
+  const R = s * (0.5 + 0.1 * alive.length);
+  g.save();
+  g.translate(kx, ky);
+  g.rotate(t * 0.6);
+  for (const [i, c] of alive.entries()) {
+    const a = (i * Math.PI * 2) / Math.max(1, alive.length);
+    g.fillStyle = `rgba(${TYPE_RGB[c.band]},0.28)`;
+    g.strokeStyle = `rgba(${TYPE_RGB[c.band]},0.9)`;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.ellipse(Math.cos(a) * R * 0.45, Math.sin(a) * R * 0.45, R * 0.55, R * 0.3, a, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+  }
+  g.restore();
+  const winding = k.front < 0 && k.beat < PULSE_WIND;
+  g.fillStyle = winding ? "rgba(255,240,140,0.95)" : "rgba(255,255,255,0.85)";
+  g.beginPath(); g.arc(kx, ky, s * 0.16, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#05030a";
+  g.beginPath(); g.ellipse(kx, ky, s * 0.05, s * 0.12, 0, 0, Math.PI * 2); g.fill();
+
+  // the pulse: a contracting ring while it gathers, then the front itself
+  if (winding) {
+    const f = 1 - k.beat / PULSE_WIND;
+    g.strokeStyle = `rgba(255,240,140,${(0.3 + 0.6 * f).toFixed(3)})`;
+    g.lineWidth = 2 + f * 3;
+    g.beginPath(); g.arc(kx, ky, R + (1 - f) * s * 2, 0, Math.PI * 2); g.stroke();
+  }
+  if (k.front >= 0) {
+    const r = k.front * s;
+    g.strokeStyle = "rgba(255,240,140,0.85)";
+    g.lineWidth = 4;
+    g.beginPath(); g.arc(kx, ky, r, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "rgba(255,240,140,0.25)";
+    g.lineWidth = 12;
+    g.beginPath(); g.arc(kx, ky, Math.max(0, r - 8), 0, Math.PI * 2); g.stroke();
+  }
 }

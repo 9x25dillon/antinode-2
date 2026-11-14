@@ -31,9 +31,10 @@ const toTheBound = (page) => state(page, () => {
   run.you.y = run.bound.y;
 });
 
-/** Put the mode on stratum 3, one tile from the port, tuned so the way is open. */
+/** Put the mode on stratum 3, one tile from the port, tuned so the way is open (Keeper already down). */
 const besideThePort = (page) => state(page, () => {
   const m = window.drifter.state.matter;
+  m.keeper = null;
   const last = m.route[m.route.length - 1];
   m.layer = last.layer;
   m.lift = null;
@@ -75,6 +76,28 @@ const besideThePort = (page) => state(page, () => {
   check(w1 > w0, `holding X tunes up (${(w0 / 1e6).toFixed(2)} -> ${(w1 / 1e6).toFixed(2)} Mrad/s)`);
   await press(page, "KeyZ", 500);
   check(await state(page, () => window.drifter.state.matter.omega) < w1, "holding Z tunes down");
+
+  // The mouse steers ON THE BOARD inside the matter: point right of the mode and it goes right.
+  {
+    const before = await state(page, () => {
+      const m = window.drifter.state.matter;
+      // a long open run to the right, so the move is not stopped by a wall
+      m.y = Math.floor(m.y) + 0.5;                     // centred in its row
+      for (let c = 1; c < 12; c++) m.tiles[m.layer][Math.floor(m.y) * 13 + c] = 0;
+      m.x = 3.5; m.wraiths = []; return m.x;
+    });
+    const box = await page.locator("#game").boundingBox();
+    // Board layout in the 900x660 view: 53 px tiles from (105, 64). Aim at
+    // tile column 10.5 on the mode's own row, so the move is purely sideways.
+    const rowY = await state(page, () => window.drifter.state.matter.y);
+    const vx = 105 + 10.5 * 53, vy = 64 + rowY * 53;
+    await page.mouse.move(box.x + (vx / 900) * box.width, box.y + (vy / 660) * box.height);
+    await page.waitForTimeout(400);
+    const after = await state(page, () => window.drifter.state.matter.x);
+    check(after > before + 0.3, `the mouse steers on the board (x ${before.toFixed(2)} -> ${after.toFixed(2)})`);
+    await page.mouse.move(box.x - 50, box.y - 50);   // leave the canvas: steering stops
+    await page.waitForTimeout(100);
+  }
 
   const dir = await besideThePort(page);
   check(dir !== null, "the port has an open neighbour on the route");

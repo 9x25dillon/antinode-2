@@ -26,9 +26,9 @@ import {
   latticePitch,
   liftCell,
   particleOf, placeCell, readoutFor, retuneChannel, streamOf, waterAt,
-  startRun, step, maxIntegrity, sinkIntoBound, BOUND_REACH,
+  startRun, step, maxIntegrity, sinkIntoBound, diveRefusal, BOUND_REACH,
 } from "../game/run.js";
-import { drawMatter } from "./matter-view.js";
+import { drawMatter, tileUnder } from "./matter-view.js";
 import { leakRate } from "../game/matter.js";
 import { drawBody } from "./bestiary.js";
 import { FORM_NAME, PERK_LINE, formOf } from "../game/forms.js";
@@ -181,6 +181,32 @@ const BONE = "#efe6d8";
 const VIOLET = "18,12,32";
 
 const LESSONS: Readonly<Record<string, Lesson>> = {
+  // ── Antinode II, slice 3: inside the matter ──
+  matter: {
+    id: "matter", title: "YOU ARE A FREQUENCY",
+    body: "A CRYSTAL DOMAIN IS A WALL WHEN ITS BAND GAP HOLDS YOUR FREQUENCY - THE COLOURED BANDS ON THE DIAL. "
+      + "Z / X (OR TUNE) MOVES YOU ALONG IT AND EVERY WALL ON THE MAP ANSWERS AT ONCE. FIND THE PORT ON STRATUM 3.",
+  },
+  leak: {
+    id: "leak", title: "OPEN FIELD LEAKS",
+    body: "WHAT CARRIES YOU ALSO LETS YOU RADIATE AWAY. TWO OPEN SIDES IS A WAVEGUIDE AND COSTS ALMOST NOTHING; "
+      + "MORE AND YOU DISSOLVE IN SECONDS. DEAD ENDS AND SEALED POCKETS HEAL YOU - RETUNE THERE.",
+  },
+  slab: {
+    id: "slab", title: "THE WAY UP IS A FREQUENCY",
+    body: "A SLAB CARRIES YOU TO THE NEXT STRATUM ONLY AT ITS OWN THICKNESS RESONANCE: TUNE ONTO THE WHITE "
+      + "SLAB MARK ON THE DIAL, THEN RISE. BETWEEN BANDS EVERY CRYSTAL OPENS, SO DO IT SOMEWHERE SEALED.",
+  },
+  keeper: {
+    id: "keeper", title: "THE KEEPER",
+    body: "THREE CORES PIN THE PORT SHUT, ONE IN EACH BAND. GET WITHIN REACH, TUNE A CORE'S DOMAIN INTO A WALL AND HOLD IT: "
+      + "IT CRACKS. THE DIAL MARKS EACH CORE'S BAND. WHEN ITS EYE TURNS GOLD A PULSE IS COMING - A DEAD END SHELTERS YOU.",
+  },
+  crush: {
+    id: "crush", title: "HOLD IT IN A WALL",
+    body: "NOTHING IN HERE CAN EXIST WHERE NOTHING PROPAGATES. TUNE SO ITS DOMAIN IS A WALL AND KEEP IT THERE "
+      + "FOR A MOMENT: IT IS CRUSHED AND YOU TAKE SOME BACK. SCATTERERS HIT ONCE AND FLY; YOUR ECHO PUNISHES STOPPING.",
+  },
   node: {
     id: "node", title: "CONTRAST FACTOR",
     body: "PHI = f1/3 + f2/2. COOL BODIES ARE DENSER AND STIFFER THAN THE WATER, SO PHI IS "
@@ -466,6 +492,8 @@ export class Game {
    * analogue of a stick, and it was thrown away when the controller went in.
    */
   private pointer: { x: number; y: number } | null = null;
+  /** The same pointer in view pixels, for steering on a screen that is not the water (the matter). */
+  private pointerView: { x: number; y: number } | null = null;
   private steering = false;
   private mouseGrip = false;
   private mouseDash = false;
@@ -871,6 +899,7 @@ export class Game {
     this.canvas.addEventListener("pointermove", (e) => {
       const { sx, sy } = world(e);
       this.pointer = { x: mx(this.cam.x + sx), y: mx(this.cam.y + sy) };
+      this.pointerView = { x: sx, y: sy };
       this.steering = true;
     });
     this.canvas.addEventListener("pointerleave", () => { this.steering = false; });
@@ -906,6 +935,7 @@ export class Game {
       if (slot >= 0) { this.selected = slot; this.spend(slot); return; }
 
       this.pointer = { x: mx(this.cam.x + sx), y: mx(this.cam.y + sy) };
+      this.pointerView = { x: sx, y: sy };
       this.steering = true;
       if (e.button === 0) this.mouseGrip = true;
       if (e.button === 1) this.mouseFire = true;
@@ -960,6 +990,20 @@ export class Game {
 
     if (!this.steering || !this.pointer) return;
     if (it.move.x !== 0 || it.move.y !== 0) return;   // the keys mean it
+
+    // Inside the matter the screen is the board, so steer in tiles toward
+    // where the pointer is ON the board, not toward a point in the water.
+    const mat = this.run.matter;
+    if (mat) {
+      if (!this.pointerView) return;
+      const at = tileUnder(this.pointerView.x, this.pointerView.y, VIEW_W, VIEW_H);
+      const tx = at.x - mat.x, ty = at.y - mat.y;
+      const tr = Math.hypot(tx, ty);
+      if (tr < 0.12) return;
+      const k = Math.min(1, tr / 1.2);
+      it.move = { x: (tx / tr) * k, y: (ty / tr) * k };
+      return;
+    }
 
     const dx = this.pointer.x - this.run.you.x;
     const dy = this.pointer.y - this.run.you.y;
@@ -1156,6 +1200,8 @@ export class Game {
    *  move itself is drawn and heard from its events in `drain`. */
   private hop(dir: number): void {
     if (dir < 0 && sinkIntoBound(this.run)) return;
+    const why = dir < 0 ? diveRefusal(this.run) : null;
+    if (why) { this.say(why); return; }
     const r = rise(this.run, dir);
     if (r === "no-plane") this.say(dir > 0 ? "THE CEILING IS A WALL" : "THE FLOOR IS A WALL");
     else if (r === "spent") this.say("NOT ENOUGH DRIVE TO FILL A VESICLE");
@@ -1397,6 +1443,12 @@ export class Game {
       if (m) {
         const rate = leakRate(m, m.layer, Math.floor(m.x), Math.floor(m.y));
         this.sfx.matterHum(m.omega / m.omega0, Math.max(0, -rate), m.lift ? 0.4 : 1);
+        // One card per rule, the first time it matters.
+        this.teach("matter");
+        if (rate < -0.1) this.teach("leak");
+        if (m.t > 6 && m.layer < 2) this.teach("slab");
+        if (m.wraiths.some((w) => w.alive && w.layer === m.layer && Math.hypot(w.x - m.x, w.y - m.y) < 3)) this.teach("crush");
+        if (m.keeper && m.keeper.layer === m.layer) this.teach("keeper");
       } else {
         this.sfx.matterHum(1, 0, 0);
       }
@@ -1550,12 +1602,30 @@ export class Game {
           this.flash = 0.6; this.flashRed = true; this.shake = 10;
           this.hitstop = Math.max(this.hitstop, 0.05);
           this.sfx.hurt();
-          this.say(ev.by === "echo" ? "YOUR OWN ECHO CAUGHT YOU · KEEP MOVING" : "A SCATTERER HIT YOU · IT SCATTERED AWAY");
+          this.say(ev.by === "echo" ? "YOUR OWN ECHO CAUGHT YOU · KEEP MOVING"
+            : ev.by === "pulse" ? "THE KEEPER'S PULSE HIT YOU · SHELTER IN A DEAD END"
+              : "A SCATTERER HIT YOU · IT SCATTERED AWAY");
           break;
         case "crushed":
           this.flash = 0.5; this.flashRed = false; this.shake = 6;
           this.sfx.dissolve();
           this.say(ev.by === "absorber" ? "THE ABSORBER WAS HELD IN A WALL · CRUSHED" : ev.by === "echo" ? "YOUR ECHO WAS HELD IN A WALL · CRUSHED" : "A SCATTERER WAS HELD IN A WALL · CRUSHED");
+          break;
+        case "pulse-wind":
+          this.sfx.coil();
+          this.say("THE KEEPER IS GATHERING A PULSE · GET INTO A DEAD END");
+          break;
+        case "core-crushed":
+          this.flash = 0.7; this.flashRed = false; this.shake = 10; this.zoomKick = 0.05;
+          this.sfx.dissolve();
+          this.say(ev.left > 0 ? `A CORE CRACKED · ${ev.left} LEFT` : "THE LAST CORE CRACKED");
+          break;
+        case "keeper-down":
+          this.flash = 1; this.flashRed = false; this.shake = 18; this.zoomKick = 0.12;
+          this.hitstop = Math.max(this.hitstop, 0.12);
+          this.sfx.shell(true);
+          this.say("THE KEEPER FALLS · THE PORT IS OPEN");
+          this.toastT = 3.5;
           break;
         case "stratum":
           this.flash = 0.6; this.flashRed = false;
@@ -2072,6 +2142,7 @@ export class Game {
         g.textAlign = "left";
       }
       if (this.paused) this.drawPaused();
+      else this.drawCard();
       if (this.flash > 0) {
         g.fillStyle = this.flashRed
           ? `rgba(255,60,90,${(this.flash * 0.42).toFixed(3)})`
@@ -3148,7 +3219,8 @@ export class Game {
     // ANTINODE II: it can be entered, and the way in is the floor.
     const beside = Math.hypot(run.you.x - b.x, run.you.y - b.y) < BOUND_REACH * 2.5;
     if (beside && !run.transit) {
-      const say = run.layer === 0 ? `${this.glyph().rise} SINK INTO IT - BECOME THE BOUND FIELD` : "IT IS IN THE MATTER - GO DOWN TO THE FLOOR";
+      const say = run.phase === "reign" ? "NOT DURING THE FIGHT - THE KING HOLDS THE WATER"
+        : run.layer === 0 ? `${this.glyph().rise} SINK INTO IT - BECOME THE BOUND FIELD` : "IT IS IN THE MATTER - GO DOWN TO THE FLOOR";
       g.font = `700 11px ${MONO}`;
       const tw = g.measureText(say).width;
       g.fillStyle = "rgba(4,6,14,0.82)";
