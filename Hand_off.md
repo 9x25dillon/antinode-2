@@ -2,11 +2,11 @@
 
 ## Resume here
 **Newest close:** 14 November 2026, evening PST · Claude Code / Opus 5.5 · session `fcd73900`
-**Where things stand:** Slice 3 is built and merged to local `main` (`d96a6c3`): you can sink into the bound field and play *as* it inside the matter (retune to travel, walls are band gaps, strata are crossed at a slab's resonance, creatures die only when held in a wall). Your body now grows a form from your habits (lancer, diver, mason, phantom), each with a perk; every enemy species has its own animated model; the matter hums at your frequency. Evening: the boss-fight dive exploit is closed, the matter has its own boss (the Keeper, sealing the port with three cores) and lesson cards, and mouse steering inside the matter is fixed. Unit tests and 3 browser suites pass (counts in Project health). **Nobody has played any of it**, including slice 2 (the ladder) from 11 November. On GitHub since 14 Nov: https://github.com/9x25dillon/antinode-2 (PRIVATE), `main` level with origin.
+**Where things stand:** Slice 3 is built and merged to local `main` (`d96a6c3`): you can sink into the bound field and play *as* it inside the matter (retune to travel, walls are band gaps, strata are crossed at a slab's resonance, creatures die only when held in a wall). Your body now grows a form from your habits (lancer, diver, mason, phantom), each with a perk; every enemy species has its own animated model; the matter hums at your frequency. Evening: the boss-fight dive exploit is closed, the matter has its own boss (the Keeper, sealing the port with three cores) and lesson cards, and mouse steering inside the matter is fixed. Unit tests and 3 browser suites pass (counts in Project health). **First playtest, 14 Nov evening:** the owner "didn't make it very far" but liked what they played. Where they stopped, and why, is not known yet; ask first. On GitHub since 14 Nov: https://github.com/9x25dillon/antinode-2 (PRIVATE), `main` level with origin.
 **Decision needed:** none.
 **Start with:**
 1. `cd ~/antinode-2 && npm run build`, then open `app/antinode.html` in Firefox: the owner prefers it over Chrome.
-2. Ask the owner what happened when they played: where they died, whether the matter made sense, which models don't read.
+2. Ask the owner where that first run stopped (died in the water? never found the bound field? dissolved in the matter?). "Didn't get far" from a player who liked it usually means the start is too hard or too unclear, so look at the opening minutes first.
 3. Play one dive all the way to the Keeper; tune from what you see (Next steps 1–2).
 
 ## Progress track (newest first)
