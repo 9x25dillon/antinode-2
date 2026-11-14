@@ -74,6 +74,7 @@ import {
 import { type Medium, type Particle, WATER, contrastFactor } from "../src/gorkov.js";
 import { trapPositions } from "../src/fields.js";
 import { type Matter, buildMatter, stepMatter } from "./matter.js";
+import { perks } from "./forms.js";
 
 // ── the space ───────────────────────────────────────────────────────────────
 
@@ -1034,7 +1035,8 @@ export function sinkIntoBound(run: Run): boolean {
 function inMatter(run: Run, input: Input, dt: number): void {
   const m = run.matter!;
   const b = run.bound;
-  for (const e of stepMatter(m, { move: input.move, tune: input.tune, rise: input.rise }, dt)) {
+  const p = perks(run.habits);
+  for (const e of stepMatter(m, { move: input.move, tune: input.tune, rise: input.rise, leak: p.matterLeak, slew: p.matterSlew }, dt)) {
     if (e.kind === "squeezed") run.events.push({ kind: "squeezed" });
     else if (e.kind === "lifted") run.events.push({ kind: "stratum", layer: e.layer });
     else if (e.kind === "lift-refused") run.events.push({ kind: "refuse", x: b.x, y: b.y, text: e.text });
@@ -2107,6 +2109,7 @@ export function placeCell(run: Run, index: number): PlaceResult {
     if (Math.hypot(s.x - at.x, s.y - at.y) < latticePitch(run) * 0.5) return "occupied";
   }
   const s = structureFrom(run.nextId++, c.group.hm, at.x, at.y, run.layer);
+  s.strength = Math.round(s.strength * perks(run.habits).buildStrength);
   run.structures.push(s);
   run.cells.splice(index, 1);
   run.score += s.strength * 2;

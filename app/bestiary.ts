@@ -81,7 +81,10 @@ function poly(g: CanvasRenderingContext2D, n: number, r: number, rot = 0): void 
 
 function eyes(g: CanvasRenderingContext2D, r: number, y: number, spread: number, size: number, hot: boolean): void {
   g.fillStyle = hot ? "rgba(255,244,140,0.98)" : "rgba(240,255,255,0.92)";
-  for (const s of [-1, 1]) { g.beginPath(); g.arc(s * spread * r, y * r, Math.max(1, size * r), 0, Math.PI * 2); g.fill(); }
+  const er = Math.max(1, size * r);
+  g.beginPath();
+  for (const s of [-1, 1]) { g.moveTo(s * spread * r + er, y * r); g.arc(s * spread * r, y * r, er, 0, Math.PI * 2); }
+  g.fill();
 }
 
 function body(g: CanvasRenderingContext2D, rgb: string, fill: number, line: number, width = 1.4): void {
@@ -140,12 +143,15 @@ const PAINTERS: Record<string, Painter> = {
     g.beginPath(); g.moveTo(-r * 1.05, 0); g.lineTo(r * 1.05, 0); g.stroke();
     // lattice rows inside, broken at the plane
     g.strokeStyle = `rgba(${rgb},0.45)`; g.lineWidth = 0.9;
+    g.beginPath();
     for (const k of [-0.5, 0.5]) {
       const off = k < 0 ? slip : -slip;
       for (const c of [-0.45, 0, 0.45]) {
-        g.beginPath(); g.arc(c * r + off, k * r, r * 0.07, 0, Math.PI * 2); g.stroke();
+        g.moveTo(c * r + off + r * 0.07, k * r);
+        g.arc(c * r + off, k * r, r * 0.07, 0, Math.PI * 2);
       }
     }
+    g.stroke();
     eyes(g, r, -0.5, 0.2, 0.07, false);
   },
 
@@ -178,14 +184,14 @@ const PAINTERS: Record<string, Painter> = {
     g.beginPath(); g.ellipse(0, 0, r * (0.85 + beat * 0.05), r * (0.85 - beat * 0.05), 0, 0, Math.PI * 2); g.fill(); g.stroke();
     g.strokeStyle = `rgba(${rgb},0.6)`; g.lineWidth = 1;
     const n = 14;
+    g.beginPath();
     for (let i = 0; i < n; i++) {
       const a = (i * Math.PI * 2) / n;
       const k = Math.sin(p.t * 9 + i * 0.9 + p.seed) * 0.25;
-      g.beginPath();
       g.moveTo(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85);
       g.lineTo(Math.cos(a + k) * r * 1.2, Math.sin(a + k) * r * 1.2);
-      g.stroke();
     }
+    g.stroke();
     g.fillStyle = `rgba(200,255,220,${(0.6 + 0.3 * Math.sin(p.t * 3 + p.seed)).toFixed(3)})`;
     g.fillRect(-r * 0.09, -r * 0.42, r * 0.18, r * 0.84);
     g.fillRect(-r * 0.42, -r * 0.09, r * 0.84, r * 0.18);
@@ -205,12 +211,14 @@ const PAINTERS: Record<string, Painter> = {
     g.strokeStyle = `rgba(${rgb},0.95)`; g.lineWidth = 1.4;
     g.beginPath(); g.arc(0, -r * 0.82, r * (0.24 + gape * 0.1), 0, Math.PI * 2); g.stroke();
     g.fillStyle = "rgba(255,255,255,0.8)";
+    g.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI * 2) / 6 + p.t;
-      g.beginPath();
-      g.arc(Math.cos(a) * r * 0.22, -r * 0.82 + Math.sin(a) * r * 0.22, Math.max(0.8, r * 0.04), 0, Math.PI * 2);
-      g.fill();
+      const tx = Math.cos(a) * r * 0.22, ty = -r * 0.82 + Math.sin(a) * r * 0.22, tr = Math.max(0.8, r * 0.04);
+      g.moveTo(tx + tr, ty);
+      g.arc(tx, ty, tr, 0, Math.PI * 2);
     }
+    g.fill();
   },
 
   ribbon(g, r, rgb, p) {
@@ -262,12 +270,15 @@ const PAINTERS: Record<string, Painter> = {
     g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.stroke();
     g.strokeStyle = `rgba(${rgb},0.45)`; g.lineWidth = 0.9;
     g.beginPath(); g.arc(0, 0, r * 0.84, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = `rgba(${rgb},0.6)`;
+    g.beginPath();
     for (let i = 0; i < 4; i++) {
       const a = p.t * (1.2 + i * 0.3) + i * 1.7 + p.seed;
-      const rr = r * (0.25 + 0.12 * i);
-      g.fillStyle = `rgba(${rgb},0.6)`;
-      g.beginPath(); g.arc(Math.cos(a) * rr, Math.sin(a) * rr, Math.max(1, r * 0.1), 0, Math.PI * 2); g.fill();
+      const rr = r * (0.25 + 0.12 * i), cr = Math.max(1, r * 0.1);
+      g.moveTo(Math.cos(a) * rr + cr, Math.sin(a) * rr);
+      g.arc(Math.cos(a) * rr, Math.sin(a) * rr, cr, 0, Math.PI * 2);
     }
+    g.fill();
     g.strokeStyle = "rgba(255,255,255,0.6)"; g.lineWidth = 1.2;
     g.beginPath(); g.arc(0, 0, r * 0.7, -2.4, -1.6); g.stroke();
     if (p.wind > 0) { g.strokeStyle = `rgba(${HOT},${(0.4 + p.wind * 0.5).toFixed(3)})`; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, r * (1.1 - p.wind * 0.15), 0, Math.PI * 2); g.stroke(); }
@@ -284,16 +295,16 @@ const PAINTERS: Record<string, Painter> = {
   husk(g, r, rgb, p) {
     // A heavy cracked shell; light from inside leaks out through the cracks,
     // brighter as it gathers itself. Six stubby legs row underneath.
+    g.strokeStyle = `rgba(${rgb},0.7)`; g.lineWidth = Math.max(1.4, r * 0.1);
+    g.beginPath();
     for (let i = 0; i < 3; i++) {
       for (const s of [-1, 1]) {
         const k = Math.sin(p.t * 4 + i * 1.3 + (s > 0 ? 1 : 0) + p.seed) * 0.25;
-        g.strokeStyle = `rgba(${rgb},0.7)`; g.lineWidth = Math.max(1.4, r * 0.1);
-        g.beginPath();
         g.moveTo(s * r * 0.55, (i - 1) * r * 0.45);
         g.lineTo(s * r * 1.1, (i - 1) * r * 0.45 + r * (0.2 + k));
-        g.stroke();
       }
     }
+    g.stroke();
     body(g, rgb, 0.3, 0.9, 1.8);
     g.beginPath(); g.ellipse(0, 0, r * 0.85, r, 0, 0, Math.PI * 2); g.fill(); g.stroke();
     const glow = 0.35 + 0.65 * Math.max(p.wind, p.strike ? 1 : 0, 0.15 + 0.1 * Math.sin(p.t * 2 + p.seed));
@@ -332,12 +343,13 @@ const PAINTERS: Record<string, Painter> = {
       const width = r * (0.65 - Math.abs(i - 1.5) * 0.1);
       body(g, rgb, 0.18, 0.85);
       g.beginPath(); g.ellipse(0, cy, width, r * 0.3, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      const kick = Math.sin(p.t * 5 + i + p.seed) * r * 0.13;
+      g.beginPath();
       for (const sign of [-1, 1]) {
-        const kick = Math.sin(p.t * 5 + i + p.seed) * r * 0.13;
-        g.beginPath(); g.moveTo(sign * width * 0.8, cy);
+        g.moveTo(sign * width * 0.8, cy);
         g.quadraticCurveTo(sign * r, cy + kick, sign * r * 0.9, cy + r * 0.27 + kick);
-        g.stroke();
       }
+      g.stroke();
     }
     eyes(g, r, -0.38, 0.2, 0.07, false);
   },

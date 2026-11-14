@@ -38,6 +38,7 @@ import { sovereignParticle } from "./world.js";
 import { hurtSovereign, riposteDamage } from "./combat.js";
 import { together } from "./depth.js";
 import { rankOf } from "./evolution.js";
+import { perks } from "./forms.js";
 
 /** Launch speed, m/s. A burst crosses about 1.8 mm/s; a shot leaves faster. */
 export const FLING_SPEED = 2.4e-3;
@@ -121,7 +122,7 @@ export function fling(run: Run, ax: number, ay: number): FlingResult {
   run.entities = run.entities.filter((x) => x !== e);
   // A stronger drive throws harder: the force is linear in the energy density.
   const drive = 0.6 + 0.4 * Math.min(1, run.wave.amplitude / Math.max(1, run.wave.maxAmplitude));
-  const speed = FLING_SPEED * drive;
+  const speed = FLING_SPEED * drive * perks(run.habits).shotSpeed;
   run.shots.push({
     id: e.id, x: e.x, y: e.y, vx: ux * speed, vy: uy * speed,
     life: FLING_LIFE, layer: run.layer, parts: e.parts, radius: particleOf(e).radius,
@@ -151,6 +152,7 @@ export function flyShots(run: Run, dt: number): void {
   if (run.shots.length === 0) return;
 
   const decay = Math.exp(-dt / FLING_TAU);
+  const pinHold = perks(run.habits).pinHold;
   const k = run.throne;
   const kingR = sovereignParticle(k).radius;
   const b = run.bounds;
@@ -170,7 +172,7 @@ export function flyShots(run: Run, dt: number): void {
       const reach = s.radius + particleOf(e).radius + 4e-6;
       if (Math.hypot(e.x - s.x, e.y - s.y) > reach) continue;
       const info = beast(e.species);
-      e.pinned = (e.pinned ?? 0) + FLING_HOLD * Math.max(1, s.parts.length);
+      e.pinned = (e.pinned ?? 0) + FLING_HOLD * pinHold * Math.max(1, s.parts.length);
       e.flash = 0.35;
       const sp = Math.hypot(s.vx, s.vy) || 1;
       e.x += (s.vx / sp) * FLING_SHOVE;

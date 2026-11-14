@@ -21,10 +21,14 @@
 /** The drone's two voices, Hz: a low G and the G two octaves over it. */
 const DRONE = [98, 392] as const;
 
+/** The matter hum's pitch at the bound frequency, Hz: an E below middle C. */
+const HUM_BASE = 165;
+
 export class Sfx {
   private ac: AudioContext | null = null;
   muted = false;
   private drone: { level: GainNode; delays: DelayNode[] } | null = null;
+  private hum: { level: GainNode; voices: OscillatorNode[]; wobble: GainNode } | null = null;
 
   /** Must be called from inside a user gesture or the context stays suspended. */
   unlock(): void {
@@ -260,5 +264,51 @@ export class Sfx {
     this.drone.delays.forEach((d, i) => {
       d.delayTime.setTargetAtTime(phi / (2 * Math.PI * DRONE[i]), t, 0.05);
     });
+  }
+
+  /**
+   * Inside the matter, you are a frequency, so you are heard as one.
+   *
+   * THE SECOND EXCEPTION, AND IT CARRIES ONE NUMBER: your frequency as a
+   * fraction of the bound frequency, played as the same fraction of HUM_BASE.
+   * Retune up and you rise, by exactly the ratio on the dial. The pitch itself
+   * is a stand-in, as the drone's is. `leak` (coherence per second being lost,
+   * 0 when you are holding or healing) roughens it with a beating second voice,
+   * because a mode that is radiating away is no longer one clean tone.
+   */
+  matterHum(ratio: number, leak: number, level: number): void {
+    const ac = this.ac;
+    if (!ac) return;
+    if (!this.hum) {
+      if (level <= 0) return;
+      const out = ac.createGain();
+      out.gain.value = 0;
+      out.connect(ac.destination);
+      const voices: OscillatorNode[] = [];
+      for (const [type, gain] of [["sine", 1], ["triangle", 0.35], ["sine", 0]] as const) {
+        const o = ac.createOscillator();
+        o.type = type;
+        const g = ac.createGain();
+        g.gain.value = gain;
+        o.connect(g); g.connect(out);
+        o.start();
+        voices.push(o);
+      }
+      // the third voice is the beat partner; its gain is the roughness
+      const wobble = ac.createGain();
+      wobble.gain.value = 0;
+      voices[2].disconnect(); voices[2].connect(wobble); wobble.connect(out);
+      this.hum = { level: out, voices, wobble };
+    }
+    const t = ac.currentTime;
+    const on = this.muted ? 0 : Math.max(0, Math.min(1, level));
+    const f = HUM_BASE * Math.max(0.3, ratio);
+    const rough = Math.max(0, Math.min(1, leak / 0.5));
+    this.hum.level.gain.setTargetAtTime(0.045 * on, t, 0.15);
+    this.hum.voices[0].frequency.setTargetAtTime(f, t, 0.04);
+    this.hum.voices[1].frequency.setTargetAtTime(f * 2, t, 0.04);
+    // a few hertz off the fundamental: audible beating, faster the worse it is
+    this.hum.voices[2].frequency.setTargetAtTime(f + 2 + rough * 9, t, 0.04);
+    this.hum.wobble.gain.setTargetAtTime(rough * 0.9, t, 0.08);
   }
 }

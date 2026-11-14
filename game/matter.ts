@@ -211,6 +211,10 @@ export interface MatterInput {
   tune?: number;
   /** -1, 0 or +1, edge-triggered: ask the slab below or above to carry you. */
   rise?: number;
+  /** Multiplier on leakage (a grown PHANTOM leaks less). Absent is 1. Healing is untouched. */
+  leak?: number;
+  /** Multiplier on tuning speed. Absent is 1. */
+  slew?: number;
 }
 
 // ── physics ─────────────────────────────────────────────────────────────────
@@ -652,7 +656,7 @@ export function stepMatter(m: Matter, input: MatterInput, dt: number): MatterEv[
   // Retune. Walls answer at once, everywhere.
   const tune = Math.max(-1, Math.min(1, input.tune ?? 0));
   if (tune !== 0) {
-    m.omega = Math.max(TUNE_MIN * m.omega0, Math.min(TUNE_MAX * m.omega0, m.omega + tune * SLEW * m.omega0 * dt));
+    m.omega = Math.max(TUNE_MIN * m.omega0, Math.min(TUNE_MAX * m.omega0, m.omega + tune * SLEW * (input.slew ?? 1) * m.omega0 * dt));
   }
 
   // If the domain you are in just became a wall, it closes around you and
@@ -691,7 +695,8 @@ export function stepMatter(m: Matter, input: MatterInput, dt: number): MatterEv[
     if (!blocked(m, m.x, m.y + my * s)) m.y += my * s;
   }
 
-  m.coherence = Math.min(1, m.coherence + leakRate(m, m.layer, Math.floor(m.x), Math.floor(m.y)) * dt);
+  const rate = leakRate(m, m.layer, Math.floor(m.x), Math.floor(m.y));
+  m.coherence = Math.min(1, m.coherence + (rate < 0 ? rate * (input.leak ?? 1) : rate) * dt);
   live(m, dt, ev);
 
   if (tileAt(m, m.layer, Math.floor(m.x), Math.floor(m.y)) === PORT) {

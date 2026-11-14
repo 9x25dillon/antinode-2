@@ -43,3 +43,54 @@ test("a version-3 save gains the new habits at zero and keeps the old ones", () 
   const back = restore(JSON.stringify(file)).run;
   assert.deepEqual(back.habits, { ...none, flung: 17 });
 });
+
+// ── what a grown body is better at ─────────────────────────────────────────
+
+import { NO_PERKS, PERK_TABLE, perks } from "../game/forms.js";
+import { VESICLE_COST, rise } from "../game/vesicle.js";
+import { buildMatter, stepMatter, OPEN, SOLID, COLS, ROWS, STRATA } from "../game/matter.js";
+import { boundFrequency } from "../game/bound.js";
+
+test("a strider has no perks; every grown form has one, and tier 2 goes further", () => {
+  assert.deepEqual(perks(none), NO_PERKS);
+  for (const [form, table] of Object.entries(PERK_TABLE)) {
+    for (const [k, [t1, t2]] of Object.entries(table)) {
+      assert.ok(t1 !== 1 && Math.abs(t2 - 1) > Math.abs(t1 - 1), `${form}.${k} does not grow`);
+    }
+  }
+  assert.equal(perks({ ...none, flung: PACE.lancer }).shotSpeed, 1.25);
+  assert.equal(perks({ ...none, flung: PACE.lancer * 3 }).shotSpeed, 1.5);
+});
+
+test("a diver's vesicle costs less stamina", () => {
+  const cost = (habits: typeof none) => {
+    const run = startRun(9);
+    Object.assign(run.habits, habits);
+    run.wave.stamina = 100;
+    assert.equal(rise(run, 1), "rising");
+    return 100 - run.wave.stamina;
+  };
+  assert.equal(cost(none), VESICLE_COST);
+  assert.ok(Math.abs(cost({ ...none, hops: PACE.diver }) - VESICLE_COST * 0.7) < 1e-9);
+});
+
+test("a phantom leaks less inside the matter, and tunes faster", () => {
+  const W = { rho: 998, c: 1483 }, P = 88e-6;
+  const open = () => {
+    const m = buildMatter(1, boundFrequency(P, W), W, P);
+    m.wraiths = [];
+    m.tiles = Array.from({ length: STRATA }, () => Array.from({ length: COLS * ROWS }, (_, i) => {
+      const c = i % COLS, r = Math.floor(i / COLS);
+      return c === 0 || r === 0 || c === COLS - 1 || r === ROWS - 1 ? SOLID : OPEN;
+    }));
+    m.x = 6.5; m.y = 4.5; m.coherence = 1;
+    return m;
+  };
+  const a = open(), b = open();
+  for (let i = 0; i < 30; i++) {
+    stepMatter(a, { move: { x: 0, y: 0 }, tune: 1 }, 1 / 60);
+    stepMatter(b, { move: { x: 0, y: 0 }, tune: 1, leak: 0.5, slew: 1.5 }, 1 / 60);
+  }
+  assert.ok(Math.abs((1 - b.coherence) - 0.5 * (1 - a.coherence)) < 1e-9, "leak not halved");
+  assert.ok(Math.abs((b.omega - b.omega0) - 1.5 * (a.omega - a.omega0)) < 1e-6 * a.omega0, "slew not 1.5x");
+});

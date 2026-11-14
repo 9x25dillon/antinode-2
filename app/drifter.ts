@@ -29,8 +29,9 @@ import {
   startRun, step, maxIntegrity, sinkIntoBound, BOUND_REACH,
 } from "../game/run.js";
 import { drawMatter } from "./matter-view.js";
+import { leakRate } from "../game/matter.js";
 import { drawBody } from "./bestiary.js";
-import { FORM_LINE, FORM_NAME, formOf } from "../game/forms.js";
+import { FORM_NAME, PERK_LINE, formOf } from "../game/forms.js";
 import { type ResonanceSource, BLUEPRINTS, CONSTRUCT_MAX, FORGE_REACH, MESH_OPEN, TRIM_RANGE, bank,
   blueprintSites, constructIds, craft, gapAligned, newResonance, realm, resonanceSource, seed32,
   weave } from "../game/resonance.js";
@@ -1339,6 +1340,7 @@ export class Game {
       this.pad.trimShown = this.screen === "play" && !this.paused && !this.forgeOpen
         && (!!this.run?.resonance || !!this.run?.matter);
       this.pad.trimLabel = this.run?.matter ? "TUNE" : "TRIM";
+      if (!this.run?.matter || this.paused || this.screen !== "play") this.sfx.matterHum(1, 0, 0);
       this.draw();
       requestAnimationFrame(frame);
     };
@@ -1391,6 +1393,13 @@ export class Game {
     if (this.screen === "play" && run.matter) {
       if (it.mute) this.sfx.muted = !this.sfx.muted;
       step(run, { move: it.move, grip: false, dash: false, tune: it.trim ?? 0, rise: it.rise }, dt);
+      const m = run.matter;
+      if (m) {
+        const rate = leakRate(m, m.layer, Math.floor(m.x), Math.floor(m.y));
+        this.sfx.matterHum(m.omega / m.omega0, Math.max(0, -rate), m.lift ? 0.4 : 1);
+      } else {
+        this.sfx.matterHum(1, 0, 0);
+      }
       this.drain();
       this.decay(dt);
       return;
@@ -1430,7 +1439,8 @@ export class Game {
     if (this.grownKey && key !== this.grownKey && grown.tier > 0) {
       this.flash = 0.8; this.flashRed = false; this.zoomKick = 0.08;
       this.sfx.unlock();
-      this.say(`YOUR BODY GROWS · ${FORM_NAME[grown.form]}${grown.tier === 2 ? " II" : ""} · ${FORM_LINE[grown.form]}`);
+      this.say(`YOUR BODY GROWS · ${FORM_NAME[grown.form]}${grown.tier === 2 ? " II" : ""} · ${PERK_LINE[grown.form][grown.tier - 1]}`);
+      this.toastT = 4;
     }
     this.grownKey = key;
     const q = run.resonance;

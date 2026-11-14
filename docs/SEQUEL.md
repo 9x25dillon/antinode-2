@@ -36,7 +36,7 @@ Each rung is something the existing maths already knows how to say:
 | 2 | Defense towers (each of the 11 crystal cells drives its own small field) and several bosses you build per level, one throne per plane | Next |
 | 3 | Super structures: crystals stacked through planes (pillars, waveguides, walls that sound can't pass) | Later |
 | 4a | **Forms from play:** your body is drawn as the form your strongest habit grew (lancer, diver, mason, phantom), tier 1 at its pace and tier 2 at three times. Looks only | **Built** (2026-11-14) |
-| 4b | Forms that carry abilities, so the body you grew changes how you play | Later |
+| 4b | **Forms carry perks:** lancer shots fly faster and pin longer; diver vesicles cost less and land wider; mason buildings are stronger; phantom leaks less and tunes faster in the matter | **Built** (2026-11-14) |
 | — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
 | — | Tune pace on a real phone (Pixel): shot speed, fire rate, vesicle cost, motif budget | Open |
 
@@ -157,5 +157,9 @@ Balance check (`test/matter.test.ts`): a bot that follows the route and never do
 - **Every enemy has its own model** (`app/bestiary.ts`): faceter (cut gem, blades open on the wind-up), dislocator (hexagon slipping along its glide plane), phason (five-fold rhombs that re-tile), tender (ciliated bell with a cross of light), leech (ringed worm, toothed sucker), ribbon (travelling-wave strip), sentinel (plated dome, one eye that opens to strike), vesicle (bilayer bubble), mote (flicker), husk (cracked shell leaking light, six legs), splitter (cell pinching in two). Wind-up and strike change each model; held bodies tremble. Bodies under 5 px draw as a dot.
 - **Player forms** (`game/forms.ts`, drawn in `app/bestiary.ts`): strider, lancer, diver, mason, phantom, plus the companion forms weaver and warden. A toast announces when your body grows. New habit counters `built`, `dives`, `escapes` (save version 4, migrated).
 - **Inside the matter** (`app/matter-view.ts`): walls flare as they switch on and shimmer away as they switch off; current runs through passband; rods twinkle; deep dust in the background; your mode is drawn as the crossed standing-wave pair, with a wavelength set by your frequency.
-- Budget: paths only, no per-body gradients or shadows. Not yet measured on the Pixel.
+- Budget: paths only, no per-body gradients or shadows, and strokes of one style share one path. With 120 beasts on screen and software rendering, a frame costs about 2 ms more than before the models (28.5 vs 26.4 ms median, first and coolest pass; later passes drift as the i9 throttles). Not yet measured on the Pixel.
+
+## Perks and sound (2026-11-14, later)
+- **Perks** (`game/forms.ts` `perks`, multipliers read by `fling.ts`, `vesicle.ts`, `run.ts placeCell` and the matter): tier 1 / tier 2. Lancer: shot speed and pin time ×1.25 / ×1.5. Diver: vesicle cost ×0.7 / ×0.5, landing reach ×1.3 / ×1.6. Mason: building strength ×1.25 / ×1.5 (strength drives discharge damage, so this is kept modest). Phantom: matter leak ×0.7 / ×0.5, tuning speed ×1.25 / ×1.5. The growth toast says what the new body is good at.
+- **The matter hum** (`app/sfx.ts` `matterHum`): inside the matter you are heard as a tone whose pitch is your frequency's ratio to the bound frequency times 165 Hz, so retuning is audible. A beating second voice roughens it in proportion to how fast you are leaking. It is silent in the water, paused, or between screens. Unheard by anyone yet: headless browsers do not play sound.
 

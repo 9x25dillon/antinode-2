@@ -36,6 +36,7 @@
 import { type Run, kill, particleOf } from "./run.js";
 import { beast } from "./beasts.js";
 import { rankOf } from "./evolution.js";
+import { perks } from "./forms.js";
 
 /** Seconds from inflation to landing. */
 export const TRANSIT_TIME = 0.45;
@@ -93,12 +94,13 @@ export function rise(run: Run, dir: number): RiseResult {
   if (run.phase === "dead" || run.phase === "birth") return "dead";
   if (run.transit) return "between";
   if (run.vesicleCool > 0) return "cooling";
-  if (run.wave.spent || run.wave.stamina < VESICLE_COST) return "spent";
+  const cost = VESICLE_COST * perks(run.habits).vesicleCost;
+  if (run.wave.spent || run.wave.stamina < cost) return "spent";
   const step = dir > 0 ? 1 : -1;
   const to = run.layer + step;
   if (to < 0 || to >= Math.max(1, run.world.mode)) return "no-plane";
 
-  run.wave.stamina -= VESICLE_COST;
+  run.wave.stamina -= cost;
   run.transit = { from: run.layer, to, t: 0 };
   run.layer = BETWEEN;
   run.habits.hops++;
@@ -130,7 +132,7 @@ export function cavitate(run: Run): number {
     if (e.faction !== "beast" || e.layer !== run.layer) continue;
     const dx = e.x - you.x, dy = e.y - you.y;
     const r = Math.hypot(dx, dy);
-    const reach = CAVITATION_REACH + particleOf(e).radius;
+    const reach = CAVITATION_REACH * perks(run.habits).cavitationReach + particleOf(e).radius;
     if (r > reach) continue;
     const f = 1 - r / reach;
     const ux = r > 1e-9 ? dx / r : 1, uy = r > 1e-9 ? dy / r : 0;
