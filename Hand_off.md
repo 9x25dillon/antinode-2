@@ -2,8 +2,8 @@
 
 ## Resume here
 **Newest close:** 14 November 2026, ~13:30 PST · Claude Code / Opus 5.5 · session `fcd73900`
-**Where things stand:** Slice 3 is built and merged to local `main` (`d96a6c3`): you can sink into the bound field and play *as* it inside the matter (retune to travel, walls are band gaps, strata are crossed at a slab's resonance, creatures die only when held in a wall). Your body now grows a form from your habits (lancer, diver, mason, phantom), each with a perk; every enemy species has its own animated model; the matter hums at your frequency. 410 unit tests and 3 browser suites pass. **Nobody has played any of it**, including slice 2 (the ladder) from 11 November. Still local only: no GitHub remote.
-**Decision needed:** whether to create the private GitHub repo `antinode-2` and push. Reply "create it and push" or "keep it local".
+**Where things stand:** Slice 3 is built and merged to local `main` (`d96a6c3`): you can sink into the bound field and play *as* it inside the matter (retune to travel, walls are band gaps, strata are crossed at a slab's resonance, creatures die only when held in a wall). Your body now grows a form from your habits (lancer, diver, mason, phantom), each with a perk; every enemy species has its own animated model; the matter hums at your frequency. 410 unit tests and 3 browser suites pass. **Nobody has played any of it**, including slice 2 (the ladder) from 11 November. On GitHub since 14 Nov: https://github.com/9x25dillon/antinode-2 (PRIVATE), `main` level with origin.
+**Decision needed:** none.
 **Start with:**
 1. `cd ~/antinode-2 && npm run build`, then open `app/antinode.html` in Firefox: the owner prefers it over Chrome.
 2. Ask the owner what happened when they played: where they died, whether the matter made sense, which models don't read.
@@ -52,7 +52,7 @@
 - Slice 2 questions from 11 Nov still open: is round 2 survivable, is 60 cells right for the icosahedron, should shell shots hurt the king.
 
 ## State (verified 13:21–13:30 PST)
-- **antinode-2** `main` at `d96a6c3` (plus this hand-off's commit), no remote, no CI. `sequel/slice-3-matter` points at `d96a6c3`.
+- **antinode-2** `main` pushed to private `origin` (github.com/9x25dillon/antinode-2) on 14 Nov, ~13:40 PST. No CI workflows. `sequel/slice-3-matter` points at `d96a6c3`.
 - **~/kgirl-teach/isentrope** (not a git repo): an unfinished drill trainer for a different project (Isentrope chiller console); parked. See memory `project_isentrope`.
 
 ## Project health
@@ -65,12 +65,11 @@
   - Android `build.sh` still signs with Antinode 1's key in `~/.config/antinode`. Choose a separate key before any upload.
 
 ## Next steps, in order
-1. Settle the GitHub question (Decision needed).
-2. Close the pause exploit: refuse `sinkIntoBound` while `run.phase === "reign"` (add a refusal toast), with a test in `test/matter.test.ts`. Ask the owner first if they would rather the water keep running.
-3. Owner playtest of slices 1b, 2 and 3 on desktop, then the Pixel. Ask where they died and what was confusing.
-4. Tune from that: leak rates and the creature numbers in `game/matter.ts`, perk sizes in `game/forms.ts`.
-5. Matter polish: a first-dive tutorial line per rule (wall, leak, slab, crush), and the touch layout check on a real phone.
-6. Bosses per plane (roadmap in `docs/SEQUEL.md`), then super structures across planes.
+1. Close the pause exploit: refuse `sinkIntoBound` while `run.phase === "reign"` (add a refusal toast), with a test in `test/matter.test.ts`. Ask the owner first if they would rather the water keep running.
+2. Owner playtest of slices 1b, 2 and 3 on desktop, then the Pixel. Ask where they died and what was confusing.
+3. Tune from that: leak rates and the creature numbers in `game/matter.ts`, perk sizes in `game/forms.ts`.
+4. Matter polish: a first-dive tutorial line per rule (wall, leak, slab, crush), and the touch layout check on a real phone.
+5. Bosses per plane (roadmap in `docs/SEQUEL.md`), then super structures across planes.
 
 ## One-shot check
     bash ~/.claude/skills/hanoffed/scripts/scan.sh --root ~/antinode-2
@@ -89,4 +88,4 @@
 See `~/.claude/skills/hanoffed/vocabulary.md`. Newest: degenerate strategy, thermal throttling (Claude Opus 5.5, 2026-11-14).
 
 ## Opening prompt for next session (edit the brackets)
-> Read `~/antinode-2/Hand_off.md` and run its one-shot check. I played it: [where I died / what the matter felt like / which creatures I couldn't read]. GitHub: [create it and push / keep it local]. Fix the boss-fight dive exploit first, then [tune what I reported / bosses per plane]. Stipulate: live work, make it drastic. When we wrap up: /hanoffed ~/antinode-2.
+> Read `~/antinode-2/Hand_off.md` and run its one-shot check. I played it: [where I died / what the matter felt like / which creatures I couldn't read]. Fix the boss-fight dive exploit first, then [tune what I reported / bosses per plane]. Stipulate: live work, make it drastic. When we wrap up: /hanoffed ~/antinode-2.
