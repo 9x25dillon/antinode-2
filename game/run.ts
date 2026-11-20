@@ -75,6 +75,12 @@ import { type Medium, type Particle, WATER, contrastFactor } from "../src/gorkov
 import { trapPositions } from "../src/fields.js";
 import { type Matter, buildMatter, stepMatter } from "./matter.js";
 import { perks } from "./forms.js";
+import {
+  type SuperNet, computeSupers, pillarAt, waveguideAt, wallHit,
+  PILLAR_PULSE_EVERY, PILLAR_PULSE_HOLD, PILLAR_PULSE_REACH, PILLAR_STAMINA_BONUS,
+  WAVEGUIDE_DRIFT, WALL_HOLD, WALL_SHOVE,
+} from "./super.js";
+import { towerScale, towerSpec, towerTick } from "./towers.js";
 
 // ── the space ───────────────────────────────────────────────────────────────
 
@@ -470,7 +476,17 @@ export type Ev =
   | { kind: "sing"; x: number; y: number; shell: Shell }
   | { kind: "replicated"; x: number; y: number; group: string }
   /** A new rung of the universe: an index into protein.RUNGS. */
-  | { kind: "epoch"; rung: number };
+  | { kind: "epoch"; rung: number }
+  // ── Antinode II: super structures across planes (super.ts) ──
+  | { kind: "pillar"; x: number; y: number; layers: number; monolith: boolean }
+  | { kind: "waveguide"; x: number; y: number; wall: boolean }
+  | { kind: "pillar-pulse"; x: number; y: number; caught: number }
+  | { kind: "wall-block"; x: number; y: number; what: "bolt" | "beast" }
+  | { kind: "waveguide-shot"; x: number; y: number; echoes: number }
+  // ── Antinode II: crystal defense towers (towers.ts) ──
+  | { kind: "tower-beam"; x1: number; y1: number; x2: number; y2: number; rgb: string }
+  | { kind: "tower-pulse"; x: number; y: number; reach: number; rgb: string; caught: number }
+  | { kind: "tower-block"; x: number; y: number; what: "bolt" | "beast" };
 
 /**
  * How this run has been PLAYED, counted. Antinode II's body grows from these
@@ -849,6 +865,7 @@ export function step(run: Run, input: Input, dt: number): void {
   // Inside the matter the water does not exist for you, and it waits: its
   // clock does not run while you are not in it.
   if (run.matter) { inMatter(run, input, dt); return; }
+  const prevT = run.t;
   run.t += dt;
   const w = run.wave;
   const you = run.you;
@@ -969,6 +986,8 @@ export function step(run: Run, input: Input, dt: number): void {
   if (run.phase !== "reign" && run.phase !== "settle") return;
   proteinStep(run, dt);
   flyShots(run, dt);
+  stepSupers(run, dt, prevT, input.move);
+  stepTowers(run, dt, prevT, !!input.tame);
   if (run.phase === "reign" && run.throne.awake && run.throne.hp <= 0) { birth(run); return; }
   contact(run, dt);
   if (input.tame) bondWithSovereign(run, dt);
@@ -1901,8 +1920,211 @@ export function retune(run: Run): void {
     const zs = reaches(b, pitch);
     for (const c of b.cells) c.serves = zs;
   }
+  // Stacked crystals in a vertical Pillar couple across every plane the Pillar spans.
+  for (const p of supersOf(run).pillars) {
+    for (const c of p.cells) {
+      const merged = new Set([...c.serves, ...p.layers]);
+      c.serves = [...merged].sort((a, b) => a - b);
+    }
+  }
   const now = catches(run.gap, run.bound.omega);
   if (now !== was) run.events.push({ kind: "tuned", caught: now });
+}
+
+/** Current super structures (Pillars, Waveguides, Acoustic Walls) derived from placed cells. */
+export function supersOf(run: Run): SuperNet {
+  return computeSupers(run.structures, latticePitch(run), run.world.mode);
+}
+
+/** Step all cross-plane super structures: Pillar stamina & monolith pulses, Waveguide drift, Acoustic Wall shields. */
+function stepSupers(run: Run, dt: number, prevT: number, move: { x: number; y: number }): void {
+  const net = supersOf(run);
+  if (net.pillars.length === 0) return;
+
+  // 1. Pillar stamina well (vertical BAW coupling supports your drive)
+  if (!run.transit && !run.wave.spent && pillarAt(net, run.you.x, run.you.y, run.layer)) {
+    run.wave.stamina = Math.min(STAMINA_MAX, run.wave.stamina + STAMINA_REGEN * PILLAR_STAMINA_BONUS * dt);
+  }
+
+  // 2. Waveguide acoustic slipstream along the corridor axis
+  if (!run.transit && (move.x !== 0 || move.y !== 0)) {
+    const wg = waveguideAt(net, run.you.x, run.you.y, run.layer);
+    if (wg) {
+      const mr = Math.hypot(move.x, move.y) || 1;
+      const dot = (move.x / mr) * wg.tx + (move.y / mr) * wg.ty;
+      if (Math.abs(dot) > 0.25) {
+        const sgn = dot >= 0 ? 1 : -1;
+        const b = run.bounds;
+        run.you.x = Math.max(b.x + 8e-6, Math.min(b.x + b.w - 8e-6, run.you.x + wg.tx * sgn * WAVEGUIDE_DRIFT * dt));
+        run.you.y = Math.max(b.y + 8e-6, Math.min(b.y + b.h - 8e-6, run.you.y + wg.ty * sgn * WAVEGUIDE_DRIFT * dt));
+      }
+    }
+  }
+
+  // 3. Full-height Monolith periodic pinning pulse on every plane it spans
+  if (Math.floor(prevT / PILLAR_PULSE_EVERY) < Math.floor(run.t / PILLAR_PULSE_EVERY)) {
+    const dead: Entity[] = [];
+    for (const p of net.pillars) {
+      if (!p.monolith) continue;
+      let caught = 0;
+      for (const e of run.entities) {
+        if (e.faction !== "beast" || !p.layers.includes(e.layer) || dead.includes(e)) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d > PILLAR_PULSE_REACH + particleOf(e).radius) continue;
+        e.pinned = (e.pinned ?? 0) + PILLAR_PULSE_HOLD;
+        e.wind = 0;
+        e.strike = 0;
+        e.flash = 0.35;
+        caught++;
+        const holds = beast(e.species).hold * (1 - 0.2 * rankOf(run, "cilia"));
+        if (e.pinned + e.held >= holds) dead.push(e);
+      }
+      run.events.push({ kind: "pillar-pulse", x: p.x, y: p.y, caught });
+    }
+    for (const e of dead) if (run.entities.includes(e)) kill(run, e);
+  }
+
+  // 4. Acoustic Walls: shatter king volley bolts and repel/pin hunters
+  const hasWalls = net.spans.some((sp) => sp.wall);
+  if (!hasWalls) return;
+
+  if (run.bolts.length > 0) {
+    for (const bo of run.bolts) {
+      if (bo.life <= 0 || bo.thrown) continue;
+      if (wallHit(net, bo.x, bo.y, null, 6e-6)) {
+        bo.life = 0;
+        run.events.push({ kind: "wall-block", x: bo.x, y: bo.y, what: "bolt" });
+      }
+    }
+    run.bolts = run.bolts.filter((bo) => bo.life > 0);
+  }
+
+  const wallDead: Entity[] = [];
+  for (const e of run.entities) {
+    if (e.faction !== "beast") continue;
+    const hit = wallHit(net, e.x, e.y, e.layer, particleOf(e).radius);
+    if (!hit) continue;
+    e.x += hit.nx * WALL_SHOVE;
+    e.y += hit.ny * WALL_SHOVE;
+    e.pinned = (e.pinned ?? 0) + WALL_HOLD;
+    e.wind = 0;
+    e.strike = 0;
+    if (e.flash <= 0.05) {
+      run.events.push({ kind: "wall-block", x: e.x, y: e.y, what: "beast" });
+    }
+    e.flash = 0.4;
+    const holds = beast(e.species).hold * (1 - 0.2 * rankOf(run, "cilia"));
+    if (e.pinned + e.held >= holds) wallDead.push(e);
+  }
+  for (const e of wallDead) if (run.entities.includes(e)) kill(run, e);
+}
+
+/** Step every placed crystal's live local defense field (towers.ts). */
+function stepTowers(run: Run, dt: number, prevT: number, taming: boolean): void {
+  if (run.structures.length === 0) return;
+  const hostIds = new Set([...run.organelles.map((o) => o.hostId), ...constructIds(run)]);
+  const cilia = 1 - 0.2 * rankOf(run, "cilia");
+  const dead: Entity[] = [];
+
+  for (const s of run.structures) {
+    if (hostIds.has(s.id)) continue;
+    const spec = towerSpec(s.hm);
+    const scale = towerScale(s);
+    const reach = spec.reach * scale;
+
+    if (spec.role === "bastion") {
+      // 432 Anchor Bastion: shatters incoming King bolts and bounces hunters off.
+      if (run.bolts.length > 0) {
+        let hitBolt = false;
+        for (const bo of run.bolts) {
+          if (bo.life <= 0 || bo.thrown) continue;
+          if (Math.hypot(bo.x - s.x, bo.y - s.y) <= reach + 6e-6) {
+            bo.life = 0;
+            hitBolt = true;
+            run.events.push({ kind: "tower-block", x: bo.x, y: bo.y, what: "bolt" });
+          }
+        }
+        if (hitBolt) run.bolts = run.bolts.filter((bo) => bo.life > 0);
+      }
+      if (taming) continue;
+      for (const e of run.entities) {
+        if (e.faction !== "beast" || !s.serves.includes(e.layer) || dead.includes(e)) continue;
+        const dx = e.x - s.x, dy = e.y - s.y;
+        const d = Math.hypot(dx, dy);
+        if (d > reach + particleOf(e).radius) continue;
+        const ux = d > 1e-9 ? dx / d : 1, uy = d > 1e-9 ? dy / d : 0;
+        e.x += ux * spec.shove * scale;
+        e.y += uy * spec.shove * scale;
+        e.pinned = (e.pinned ?? 0) + spec.pin * scale;
+        e.wind = 0;
+        e.strike = 0;
+        if (e.flash <= 0.05) run.events.push({ kind: "tower-block", x: e.x, y: e.y, what: "beast" });
+        e.flash = 0.4;
+        if (e.pinned + e.held >= beast(e.species).hold * cilia) dead.push(e);
+      }
+      continue;
+    }
+
+    if (taming) continue;
+
+    if (spec.role === "snare") {
+      // Dihedral Node Snare: continuous local standing-wave hold inside reach.
+      for (const e of run.entities) {
+        if (e.faction !== "beast" || !s.serves.includes(e.layer) || dead.includes(e)) continue;
+        if (Math.hypot(e.x - s.x, e.y - s.y) > reach + particleOf(e).radius) continue;
+        e.pinned = (e.pinned ?? 0) + spec.pin * scale * dt;
+        if (e.pinned > 0.35 && e.wind > 0) { e.wind = 0; e.cool = Math.max(e.cool, 0.6); }
+        if (e.pinned + e.held >= beast(e.species).hold * cilia) dead.push(e);
+      }
+      continue;
+    }
+
+    if (!towerTick(s, prevT, run.t, spec.cadence)) continue;
+
+    if (spec.role === "lance") {
+      // Polar Pinning Lance: locks onto the nearest hunter on any served plane.
+      let best: Entity | null = null;
+      let bestD = reach;
+      for (const e of run.entities) {
+        if (e.faction !== "beast" || !s.serves.includes(e.layer) || dead.includes(e)) continue;
+        const d = Math.hypot(e.x - s.x, e.y - s.y);
+        if (d <= bestD + particleOf(e).radius) { bestD = d; best = e; }
+      }
+      if (!best) continue;
+      const dx = best.x - s.x, dy = best.y - s.y;
+      const d = Math.hypot(dx, dy) || 1;
+      best.x += (dx / d) * spec.shove * scale;
+      best.y += (dy / d) * spec.shove * scale;
+      best.pinned = (best.pinned ?? 0) + spec.pin * scale;
+      best.flash = 0.35;
+      if (best.wind > 0) { best.wind = 0; best.cool = Math.max(best.cool, 0.7); }
+      run.events.push({ kind: "tower-beam", x1: s.x, y1: s.y, x2: best.x, y2: best.y, rgb: spec.rgb });
+      if (best.pinned + best.held >= beast(best.species).hold * cilia) dead.push(best);
+    } else if (spec.role === "pulse") {
+      // 23 Cubic Shock Pulse: omnidirectional radial pinning wave when enemies are near.
+      let caught = 0;
+      for (const e of run.entities) {
+        if (e.faction !== "beast" || !s.serves.includes(e.layer) || dead.includes(e)) continue;
+        const dx = e.x - s.x, dy = e.y - s.y;
+        const d = Math.hypot(dx, dy);
+        if (d > reach + particleOf(e).radius) continue;
+        const ux = d > 1e-9 ? dx / d : 1, uy = d > 1e-9 ? dy / d : 0;
+        e.x += ux * spec.shove * scale;
+        e.y += uy * spec.shove * scale;
+        e.pinned = (e.pinned ?? 0) + spec.pin * scale;
+        e.wind = 0;
+        e.strike = 0;
+        e.flash = 0.35;
+        caught++;
+        if (e.pinned + e.held >= beast(e.species).hold * cilia) dead.push(e);
+      }
+      if (caught > 0) {
+        run.events.push({ kind: "tower-pulse", x: s.x, y: s.y, reach, rgb: spec.rgb, caught });
+      }
+    }
+  }
+
+  for (const e of dead) if (run.entities.includes(e)) kill(run, e);
 }
 
 /**
@@ -2127,8 +2349,9 @@ export function placeCell(run: Run, index: number): PlaceResult {
   const b = run.bounds;
   if (at.x < b.x || at.x > b.x + b.w || at.y < b.y || at.y > b.y + b.h) return "too-close";
   for (const s of run.structures) {
-    if (Math.hypot(s.x - at.x, s.y - at.y) < latticePitch(run) * 0.5) return "occupied";
+    if (s.layer === run.layer && Math.hypot(s.x - at.x, s.y - at.y) < latticePitch(run) * 0.5) return "occupied";
   }
+  const beforeSupers = supersOf(run);
   const s = structureFrom(run.nextId++, c.group.hm, at.x, at.y, run.layer);
   s.strength = Math.round(s.strength * perks(run.habits).buildStrength);
   run.structures.push(s);
@@ -2137,6 +2360,35 @@ export function placeCell(run: Run, index: number): PlaceResult {
   run.events.push({ kind: "place", x: s.x, y: s.y, group: s.hm });
   run.habits.built++;
   retune(run);
+  // Announce newly formed or upgraded cross-plane super structures.
+  const afterSupers = supersOf(run);
+  const pitch = latticePitch(run);
+  const siteKey = `${Math.round(at.x / pitch)},${Math.round(at.y / pitch)}`;
+  const prevPillar = beforeSupers.pillars.find((p) => p.key === siteKey);
+  const nextPillar = afterSupers.pillars.find((p) => p.key === siteKey);
+  if (nextPillar && (!prevPillar || nextPillar.layers.length > prevPillar.layers.length)) {
+    run.score += nextPillar.monolith ? 60 : 25;
+    run.events.push({
+      kind: "pillar", x: nextPillar.x, y: nextPillar.y,
+      layers: nextPillar.layers.length, monolith: nextPillar.monolith,
+    });
+  }
+  const prevWallCount = beforeSupers.spans.filter((sp) => sp.wall).length;
+  const nextWallCount = afterSupers.spans.filter((sp) => sp.wall).length;
+  if (afterSupers.spans.length > beforeSupers.spans.length || nextWallCount > prevWallCount) {
+    const sp = afterSupers.spans.find((x) =>
+      afterSupers.pillars[x.a].key === siteKey || afterSupers.pillars[x.b].key === siteKey,
+    ) ?? afterSupers.spans[afterSupers.spans.length - 1];
+    if (sp) {
+      run.score += sp.wall ? 50 : 30;
+      run.events.push({
+        kind: "waveguide",
+        x: (sp.x1 + sp.x2) / 2,
+        y: (sp.y1 + sp.y2) / 2,
+        wall: sp.wall,
+      });
+    }
+  }
   return "placed";
 }
 

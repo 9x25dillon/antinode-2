@@ -311,4 +311,48 @@ export class Sfx {
     this.hum.voices[2].frequency.setTargetAtTime(f + 2 + rough * 9, t, 0.04);
     this.hum.wobble.gain.setTargetAtTime(rough * 0.9, t, 0.08);
   }
+
+  /** Cross-plane Pillar formed or upgraded to a Monolith. */
+  pillar(monolith: boolean): void {
+    const base = monolith ? 293.66 : 220;
+    this.tone(base, 0.22, "triangle", 0.055, undefined, 0);
+    this.tone(base * 1.5, 0.24, "sine", 0.045, undefined, 0.06);
+    this.tone(base * 2, 0.28, "triangle", 0.04, undefined, 0.12);
+    if (monolith) this.tone(base * 3, 0.34, "sine", 0.035, undefined, 0.18);
+  }
+
+  /** Waveguide or Acoustic Wall linked between Pillars. */
+  waveguide(wall: boolean): void {
+    const base = wall ? 330 : 392;
+    this.tone(base, 0.14, "sine", 0.04, base * 1.25, 0);
+    this.tone(base * 1.5, 0.2, "triangle", 0.04, undefined, 0.07);
+    if (wall) this.tone(base * 0.5, 0.26, "triangle", 0.05, undefined, 0.02);
+  }
+
+  /** Shot supercharged and echoed by a Waveguide. */
+  waveguideShot(): void {
+    this.tone(880, 0.07, "sine", 0.028, 1320, 0);
+    this.tone(1320, 0.06, "triangle", 0.02, undefined, 0.02);
+  }
+
+  /** Acoustic Wall shattering a King bolt or repelling a hunter. */
+  wallBlock(bolt: boolean): void {
+    if (bolt) {
+      this.tone(1040, 0.09, "triangle", 0.04, 620, 0);
+      this.noise(0.06, 0.025);
+    } else {
+      this.tone(240, 0.11, "sine", 0.035, 160, 0);
+    }
+  }
+
+  /** Polar crystal tower firing a focused pinning lance. */
+  towerLance(): void {
+    this.tone(660, 0.055, "sine", 0.02, 990, 0);
+  }
+
+  /** Cubic 23 crystal tower emitting a radial shock pulse. */
+  towerPulse(): void {
+    this.tone(260, 0.16, "triangle", 0.035, 130, 0);
+    this.tone(520, 0.12, "sine", 0.02, 340, 0.02);
+  }
 }

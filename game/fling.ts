@@ -32,13 +32,16 @@
 // once and does not ask which ones were deep. That is why gathering is still
 // the first thing you do, and why a plane rich in motifs is worth travelling to.
 
-import { type Run, type Entity, kill, particleOf, seated } from "./run.js";
+import { type Run, type Entity, kill, particleOf, seated, supersOf } from "./run.js";
 import { beast } from "./beasts.js";
 import { sovereignParticle } from "./world.js";
 import { hurtSovereign, riposteDamage } from "./combat.js";
 import { together } from "./depth.js";
 import { rankOf } from "./evolution.js";
 import { perks } from "./forms.js";
+import {
+  WAVEGUIDE_PIERCE, WAVEGUIDE_PIN_BONUS, WAVEGUIDE_SPEED_MULT, waveguideAt,
+} from "./super.js";
 
 /** Launch speed, m/s. A burst crosses about 1.8 mm/s; a shot leaves faster. */
 export const FLING_SPEED = 2.4e-3;
@@ -79,6 +82,8 @@ export interface Shot {
   /** What it is made of — the motif that was thrown. */
   parts: string[];
   radius: number;
+  /** True once accelerated by a cross-plane Waveguide. */
+  boosted?: boolean;
 }
 
 export type FlingResult = "flung" | "empty" | "cooling" | "between" | "spent" | "dead";
@@ -157,6 +162,8 @@ export function flyShots(run: Run, dt: number): void {
   const kingR = sovereignParticle(k).radius;
   const b = run.bounds;
   const dead: Entity[] = [];
+  const net = supersOf(run);
+  const echoes: Shot[] = [];
 
   for (const s of run.shots) {
     s.x += s.vx * dt;
@@ -167,12 +174,33 @@ export function flyShots(run: Run, dt: number): void {
     if (s.x < b.x || s.x > b.x + b.w || s.y < b.y || s.y > b.y + b.h) { s.life = 0; continue; }
     if (Math.hypot(s.vx, s.vy) < FLING_REST) { s.life = 0; continue; }
 
+    // Cross-plane Waveguide: accelerate the shot and echo it onto the other shared planes.
+    if (!s.boosted && net.spans.length > 0) {
+      const wg = waveguideAt(net, s.x, s.y, s.layer);
+      if (wg) {
+        s.boosted = true;
+        s.vx *= WAVEGUIDE_SPEED_MULT;
+        s.vy *= WAVEGUIDE_SPEED_MULT;
+        s.life = Math.max(s.life, FLING_LIFE);
+        const others = wg.span.layers.filter((l) => l !== s.layer);
+        for (const layer of others) {
+          echoes.push({
+            id: run.nextId++,
+            x: s.x, y: s.y, vx: s.vx, vy: s.vy,
+            life: s.life, layer, parts: [...s.parts], radius: s.radius, boosted: true,
+          });
+        }
+        run.events.push({ kind: "waveguide-shot", x: s.x, y: s.y, echoes: others.length });
+      }
+    }
+
     for (const e of run.entities) {
       if (e.faction !== "beast" || !together(e.layer, s.layer) || dead.includes(e)) continue;
       const reach = s.radius + particleOf(e).radius + 4e-6;
       if (Math.hypot(e.x - s.x, e.y - s.y) > reach) continue;
       const info = beast(e.species);
-      e.pinned = (e.pinned ?? 0) + FLING_HOLD * pinHold * Math.max(1, s.parts.length);
+      const bonus = s.boosted ? WAVEGUIDE_PIN_BONUS : 0;
+      e.pinned = (e.pinned ?? 0) + FLING_HOLD * pinHold * Math.max(1, s.parts.length) + bonus;
       e.flash = 0.35;
       const sp = Math.hypot(s.vx, s.vy) || 1;
       e.x += (s.vx / sp) * FLING_SHOVE;
@@ -185,8 +213,9 @@ export function flyShots(run: Run, dt: number): void {
       if (e.pinned + e.held >= holds) {
         // PIERCING. What takes a body apart goes on through where it was.
         dead.push(e);
-        s.vx *= FLING_PIERCE;
-        s.vy *= FLING_PIERCE;
+        const keep = s.boosted ? WAVEGUIDE_PIERCE : FLING_PIERCE;
+        s.vx *= keep;
+        s.vy *= keep;
       } else {
         s.life = 0;
       }
@@ -204,6 +233,7 @@ export function flyShots(run: Run, dt: number): void {
       }
     }
   }
+  if (echoes.length > 0) run.shots.push(...echoes);
   for (const e of dead) if (run.entities.includes(e)) kill(run, e);
   run.shots = run.shots.filter((s) => s.life > 0);
 }

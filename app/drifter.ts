@@ -25,9 +25,13 @@ import {
   CHANNEL_H, beast, crown, currentAt, dischargesToKill, enterWorld, feedThrone,
   latticePitch,
   liftCell,
-  particleOf, placeCell, readoutFor, retuneChannel, streamOf, waterAt,
+  particleOf, placeCell, readoutFor, retuneChannel, streamOf, supersOf, waterAt,
   startRun, step, maxIntegrity, sinkIntoBound, diveRefusal, BOUND_REACH,
 } from "../game/run.js";
+import {
+  PILLAR_PULSE_REACH, PILLAR_REACH, WALL_THICKNESS, WAVEGUIDE_WIDTH,
+} from "../game/super.js";
+import { towerScale, towerSpec } from "../game/towers.js";
 import { drawMatter, tileUnder } from "./matter-view.js";
 import { leakRate } from "../game/matter.js";
 import { drawBody } from "./bestiary.js";
@@ -160,6 +164,7 @@ const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; rgb: string }
 interface Popup { x: number; y: number; text: string; life: number; colour: string; big: boolean }
 interface Ring { x: number; y: number; r: number; max: number; life: number; born: number; rgb: string }
+interface Beam { x1: number; y1: number; x2: number; y2: number; rgb: string; life: number; max: number }
 interface Tracer { x: number; y: number; px: number; py: number; life: number; f: Feature }
 
 interface Lesson { id: string; title: string; body: string }
@@ -600,6 +605,7 @@ export class Game {
   private sparks: Spark[] = [];
   private popups: Popup[] = [];
   private rings: Ring[] = [];
+  private beams: Beam[] = [];
   /**
    * Tracer beads in the water around the etched features.
    *
@@ -1735,7 +1741,7 @@ export class Game {
           break;
         case "place":
           this.ring(ev.x, ev.y, 6, 70, 0.6, JADE);
-          this.sfx.capture(2); this.say(`${ev.group} STANDS`);
+          this.sfx.capture(2); this.say(`${ev.group} STANDS  ·  ${towerSpec(ev.group).name}`);
           // WHEN THE LATTICE TAKES SOMETHING OFF WHAT YOU BUILT. Told at the
           // moment it first costs the player something — a body standing, whose
           // group the square net will not seat whole — rather than in a menu
@@ -2016,6 +2022,71 @@ export class Game {
           this.water.ripple(px(ev.x), px(ev.y), 80, 0.6, 0.9);
           this.shake = Math.max(this.shake, 5);
           break;
+        case "pillar":
+          this.sfx.pillar(ev.monolith);
+          this.burst(ev.x, ev.y, ev.monolith ? 36 : 22, ev.monolith ? "255,220,110" : "120,245,255");
+          this.ring(ev.x, ev.y, 10, px(PILLAR_REACH) * 1.4, 0.85, ev.monolith ? "255,215,90" : "120,240,255");
+          this.water.ripple(px(ev.x), px(ev.y), 140, 1.0, 1.0);
+          this.popups.push({
+            x: ev.x, y: ev.y - 24e-6,
+            text: ev.monolith ? `MONOLITH · ${ev.layers} PLANES` : `PILLAR · ${ev.layers} PLANES`,
+            life: 2.0, colour: ev.monolith ? GOLD : "#8ceeff", big: true,
+          });
+          this.say(ev.monolith
+            ? "MONOLITH STANDS  ·  PULSES EVERY PLANE · FREE FAST HOPS"
+            : "PILLAR STACKED  ·  FREE FAST HOPS BETWEEN ITS PLANES");
+          break;
+        case "waveguide":
+          this.sfx.waveguide(ev.wall);
+          this.burst(ev.x, ev.y, ev.wall ? 32 : 20, ev.wall ? "255,190,120" : "110,245,255");
+          this.ring(ev.x, ev.y, 12, 96, 0.75, ev.wall ? "255,195,110" : "110,245,255");
+          this.water.ripple(px(ev.x), px(ev.y), 120, 0.9, 0.9);
+          this.popups.push({
+            x: ev.x, y: ev.y - 20e-6,
+            text: ev.wall ? "ACOUSTIC WALL" : "WAVEGUIDE LINKED",
+            life: 2.0, colour: ev.wall ? GOLD : "#8ceeff", big: true,
+          });
+          this.say(ev.wall
+            ? "ACOUSTIC WALL  ·  SHATTERS VOLLEYS · REPELS HUNTERS"
+            : "WAVEGUIDE  ·  FIRE THROUGH IT TO BOOST & ECHO ACROSS PLANES");
+          break;
+        case "pillar-pulse":
+          this.ring(ev.x, ev.y, 10, px(PILLAR_PULSE_REACH), 0.7, "255,220,120");
+          this.water.ripple(px(ev.x), px(ev.y), 135, 0.7, 0.85);
+          if (ev.caught > 0) this.burst(ev.x, ev.y, 10 + ev.caught * 4, "255,220,120");
+          break;
+        case "wall-block":
+          this.sfx.wallBlock(ev.what === "bolt");
+          this.burst(ev.x, ev.y, ev.what === "bolt" ? 16 : 9, ev.what === "bolt" ? "255,215,120" : "180,220,255");
+          this.ring(ev.x, ev.y, 4, ev.what === "bolt" ? 36 : 24, 0.35, "255,205,110");
+          if (ev.what === "bolt") {
+            this.popups.push({ x: ev.x, y: ev.y - 12e-6, text: "BLOCKED", life: 0.75, colour: GOLD, big: false });
+          }
+          break;
+        case "waveguide-shot":
+          this.sfx.waveguideShot();
+          this.ring(ev.x, ev.y, 4, 34, 0.3, "120,245,255");
+          this.burst(ev.x, ev.y, 8, "140,250,255");
+          break;
+        case "tower-beam":
+          this.sfx.towerLance();
+          this.beams.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, rgb: ev.rgb, life: 0.22, max: 0.22 });
+          this.ring(ev.x2, ev.y2, 3, 20, 0.2, ev.rgb);
+          break;
+        case "tower-pulse":
+          this.sfx.towerPulse();
+          this.ring(ev.x, ev.y, 8, px(ev.reach), 0.55, ev.rgb);
+          this.water.ripple(px(ev.x), px(ev.y), px(ev.reach) * 0.9, 0.6, 0.8);
+          this.burst(ev.x, ev.y, 8 + ev.caught * 4, ev.rgb);
+          break;
+        case "tower-block":
+          this.sfx.wallBlock(ev.what === "bolt");
+          this.burst(ev.x, ev.y, ev.what === "bolt" ? 14 : 8, "255,215,110");
+          this.ring(ev.x, ev.y, 4, ev.what === "bolt" ? 32 : 22, 0.3, "255,215,110");
+          if (ev.what === "bolt") {
+            this.popups.push({ x: ev.x, y: ev.y - 12e-6, text: "DEFLECTED", life: 0.7, colour: GOLD, big: false });
+          }
+          break;
         case "dash":
           this.teach("burst");
           this.sfx.dash();
@@ -2061,6 +2132,8 @@ export class Game {
     this.popups = this.popups.filter((p) => p.life > 0);
     for (const r of this.rings) r.life -= dt;
     this.rings = this.rings.filter((r) => r.life > 0);
+    for (const b of this.beams) b.life -= dt;
+    this.beams = this.beams.filter((b) => b.life > 0);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
     if (this.toastT > 0) this.toastT -= dt;
@@ -2201,6 +2274,7 @@ export class Game {
     this.drawLattice();
     this.drawSites();
     this.drawBodies();
+    this.drawSupers();
     this.drawStructures();
     this.drawOrganelles();
     this.drawResonanceStructures();
@@ -2215,6 +2289,7 @@ export class Game {
     this.drawShots();
     this.drawSparks();
     this.drawRings();
+    this.drawBeams();
     this.drawCompanion();
     this.drawLure();
     {
@@ -3031,6 +3106,171 @@ export class Game {
     }
   }
 
+  /**
+   * Antinode II: cross-plane super structures (Pillars, Waveguides, Acoustic Walls)
+   * plus a vertical alignment beacon when carrying a cell over another plane's crystal.
+   */
+  private drawSupers(): void {
+    const g = this.ctx;
+    const run = this.run;
+    const here = this.viewPlane();
+    const net = supersOf(run);
+    const pitch = latticePitch(run);
+
+    // 1. Vertical stack guide when carrying a cell over a crystal on another plane
+    if (run.cells.length > 0 && !run.transit && (run.phase === "settle" || run.phase === "reign")) {
+      const seen = new Set<string>();
+      for (const s of run.structures) {
+        if (s.layer === run.layer) continue;
+        const ix = Math.round(s.x / pitch), iy = Math.round(s.y / pitch);
+        const key = `${ix},${iy}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const occupiedHere = run.structures.some(
+          (o) => o.layer === run.layer && Math.hypot(o.x - s.x, o.y - s.y) < pitch * 0.5,
+        );
+        if (occupiedHere) continue;
+        if (!this.onCamera(s.x, s.y, 60)) continue;
+        const x = px(s.x), y = px(s.y);
+        const d = Math.hypot(run.you.x - s.x, run.you.y - s.y);
+        const close = d < pitch * 0.9;
+        const pulse = 0.5 + 0.5 * Math.sin(this.t * 5);
+        g.strokeStyle = close
+          ? `rgba(140,245,255,${(0.55 + pulse * 0.35).toFixed(2)})`
+          : `rgba(140,245,255,${(0.16 + pulse * 0.1).toFixed(2)})`;
+        g.lineWidth = close ? 2 : 1.2;
+        g.setLineDash([4, 4]);
+        g.beginPath();
+        g.arc(x, y, close ? 18 + pulse * 4 : 15, 0, Math.PI * 2);
+        g.stroke();
+        g.setLineDash([]);
+        if (close) {
+          g.fillStyle = "rgba(180,250,255,0.9)";
+          g.font = `700 8px ${MONO}`;
+          g.textAlign = "center";
+          g.fillText("STACK · PILLAR", x, y - 24);
+          g.textAlign = "left";
+        }
+      }
+    }
+
+    if (net.pillars.length === 0) return;
+
+    // 2. Waveguides and Acoustic Walls between Pillars
+    for (const sp of net.spans) {
+      const mx = (sp.x1 + sp.x2) / 2, my = (sp.y1 + sp.y2) / 2;
+      const len = Math.hypot(sp.x2 - sp.x1, sp.y2 - sp.y1);
+      if (!this.onCamera(mx, my, px(len) / 2 + 50)) continue;
+      const x1 = px(sp.x1), y1 = px(sp.y1), x2 = px(sp.x2), y2 = px(sp.y2);
+      const onPlane = sp.layers.includes(here);
+      const a = onPlane ? 1 : 0.26;
+      const dx = x2 - x1, dy = y2 - y1;
+      const L = Math.hypot(dx, dy) || 1;
+      const tx = dx / L, ty = dy / L;
+      const nx = -ty, ny = tx;
+
+      // Waveguide rails + traveling acoustic chevrons
+      const rail = Math.min(18, px(WAVEGUIDE_WIDTH) * 0.52);
+      g.strokeStyle = `rgba(110,240,255,${(0.28 * a).toFixed(3)})`;
+      g.lineWidth = 1.5;
+      for (const sgn of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(x1 + nx * rail * sgn, y1 + ny * rail * sgn);
+        g.lineTo(x2 + nx * rail * sgn, y2 + ny * rail * sgn);
+        g.stroke();
+      }
+      // Animated chevrons along waveguide
+      const chevCount = Math.max(2, Math.floor(L / 38));
+      const phase = (this.t * 1.4) % 1;
+      g.strokeStyle = `rgba(150,250,255,${(0.42 * a).toFixed(3)})`;
+      g.lineWidth = 1.3;
+      for (let i = 0; i < chevCount; i++) {
+        const u = (i + phase) / chevCount;
+        const cx = x1 + dx * u, cy = y1 + dy * u;
+        g.beginPath();
+        g.moveTo(cx - tx * 5 + nx * 6, cy - ty * 5 + ny * 6);
+        g.lineTo(cx + tx * 4, cy + ty * 4);
+        g.lineTo(cx - tx * 5 - nx * 6, cy - ty * 5 - ny * 6);
+        g.stroke();
+      }
+
+      // Acoustic Wall band-gap curtain
+      if (sp.wall) {
+        const wHalf = Math.min(12, px(WALL_THICKNESS) * 0.55);
+        const shimmer = 0.72 + 0.28 * Math.sin(this.t * 4.5 + sp.a + sp.b);
+        g.save();
+        g.globalCompositeOperation = "lighter";
+        g.strokeStyle = `rgba(255,195,95,${(0.24 * shimmer * a).toFixed(3)})`;
+        g.lineWidth = wHalf * 2;
+        g.beginPath();
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.stroke();
+        g.restore();
+
+        g.strokeStyle = `rgba(255,220,130,${(0.75 * a).toFixed(3)})`;
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(x1, y1);
+        g.lineTo(x2, y2);
+        g.stroke();
+      }
+    }
+
+    // 3. Pillars & Monoliths
+    const mode = Math.max(1, run.world.mode);
+    for (const p of net.pillars) {
+      const r = px(PILLAR_REACH);
+      if (!this.onCamera(p.x, p.y, r + 30)) continue;
+      const x = px(p.x), y = px(p.y);
+      const onPlane = p.layers.includes(here);
+      const a = onPlane ? 1 : 0.32;
+      const rgb = p.monolith ? "255,215,95" : "115,240,255";
+      const pulse = 0.5 + 0.5 * Math.sin(this.t * 3.2 + p.x * 1e4);
+
+      // Soft well glow
+      g.fillStyle = `rgba(${rgb},${(0.055 * a).toFixed(3)})`;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+
+      // Outer lift-well ring
+      g.strokeStyle = `rgba(${rgb},${((0.35 + pulse * 0.25) * a).toFixed(3)})`;
+      g.lineWidth = p.monolith ? 2.2 : 1.6;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+
+      // Rotating inner harmonic ring
+      const rot = this.t * (p.monolith ? 0.9 : 0.5);
+      g.strokeStyle = `rgba(${rgb},${(0.65 * a).toFixed(3)})`;
+      g.lineWidth = 1.6;
+      g.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const ang = rot + (k * Math.PI) / 3;
+        const vx = x + Math.cos(ang) * 14, vy = y + Math.sin(ang) * 14;
+        if (k === 0) g.moveTo(vx, vy); else g.lineTo(vx, vy);
+      }
+      g.closePath();
+      g.stroke();
+
+      // Layer pips showing which planes are stacked
+      const pipGap = 6;
+      const startX = x - ((mode - 1) * pipGap) / 2;
+      for (let l = 0; l < mode; l++) {
+        const filled = p.layers.includes(l);
+        g.fillStyle = filled ? `rgba(${rgb},${(0.95 * a).toFixed(2)})` : `rgba(180,210,230,${(0.25 * a).toFixed(2)})`;
+        g.beginPath();
+        g.arc(startX + l * pipGap, y + 20, filled ? 2.3 : 1.6, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      if (onPlane) {
+        g.fillStyle = `rgba(${rgb},0.85)`;
+        g.font = `700 8px ${MONO}`;
+        g.textAlign = "center";
+        g.fillText(p.monolith ? "MONOLITH" : "PILLAR", x, y - r - 5);
+        g.textAlign = "left";
+      }
+    }
+  }
+
   private drawStructures(): void {
     const g = this.ctx;
     const run = this.run;
@@ -3133,10 +3373,47 @@ export class Game {
 
       g.fillStyle = `rgba(${rgb},${a.toFixed(3)})`;
       g.beginPath(); g.arc(x, y, 4.5, 0, Math.PI * 2); g.fill();
+
+      // Crystal defense-tower aura on served planes
+      const spec = towerSpec(s.hm);
+      const tReach = px(spec.reach * towerScale(s));
+      const servesHere = s.serves.includes(this.viewPlane());
+      if (servesHere) {
+        const ta = s.ruin ? 0.14 : 0.28;
+        if (spec.role === "bastion") {
+          g.fillStyle = `rgba(${spec.rgb},${(ta * 0.25).toFixed(3)})`;
+          g.beginPath(); g.arc(x, y, tReach, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = `rgba(${spec.rgb},${(ta * 1.4).toFixed(3)})`;
+          g.lineWidth = 1.6;
+          g.beginPath(); g.arc(x, y, tReach, 0, Math.PI * 2); g.stroke();
+        } else if (spec.role === "snare") {
+          g.fillStyle = `rgba(${spec.rgb},${(ta * 0.16).toFixed(3)})`;
+          g.beginPath(); g.arc(x, y, tReach, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = `rgba(${spec.rgb},${(ta * 0.95).toFixed(3)})`;
+          g.lineWidth = 1;
+          g.setLineDash([4, 5]);
+          g.beginPath(); g.arc(x, y, tReach, 0, Math.PI * 2); g.stroke();
+          g.setLineDash([]);
+        } else if (spec.role === "pulse") {
+          g.strokeStyle = `rgba(${spec.rgb},${(ta * 0.75).toFixed(3)})`;
+          g.lineWidth = 1;
+          g.setLineDash([2, 6]);
+          g.beginPath(); g.arc(x, y, tReach, 0, Math.PI * 2); g.stroke();
+          g.setLineDash([]);
+        } else {
+          // lance: subtle corner-tick range ring
+          g.strokeStyle = `rgba(${spec.rgb},${(ta * 0.45).toFixed(3)})`;
+          g.lineWidth = 1;
+          g.setLineDash([3, 10]);
+          g.beginPath(); g.arc(x, y, tReach, 0, Math.PI * 2); g.stroke();
+          g.setLineDash([]);
+        }
+      }
+
       g.fillStyle = s.ruin ? "#6e8a9c" : "#0b1a18";
       g.font = `700 8px ${MONO}`;
       g.textAlign = "center";
-      g.fillText(s.hm, x, y + 12);
+      g.fillText(`${s.hm} · ${spec.name}`, x, y + 12);
       g.textAlign = "left";
 
       if (s.charge > 0) {
@@ -4100,20 +4377,26 @@ export class Game {
       const x = px(s.x), y = px(s.y);
       const near = Math.max(0.15, 1 - Math.abs(s.layer - here) * 0.8);
       const a = Math.min(1, s.life / (FLING_LIFE * 0.3)) * near;
-      const tail = 0.09;
+      const tail = s.boosted ? 0.13 : 0.09;
       // a halo in the water around the hot body, added rather than painted
       g.globalCompositeOperation = "lighter";
-      g.fillStyle = `rgba(255,190,90,${(a * 0.22).toFixed(3)})`;
-      g.beginPath(); g.arc(x, y, 10 + px(s.radius), 0, Math.PI * 2); g.fill();
+      g.fillStyle = s.boosted
+        ? `rgba(110,245,255,${(a * 0.35).toFixed(3)})`
+        : `rgba(255,190,90,${(a * 0.22).toFixed(3)})`;
+      g.beginPath(); g.arc(x, y, (s.boosted ? 14 : 10) + px(s.radius), 0, Math.PI * 2); g.fill();
       g.globalCompositeOperation = "source-over";
-      g.strokeStyle = `rgba(255,214,110,${(a * 0.65).toFixed(2)})`;
-      g.lineWidth = 3 + px(s.radius) * 0.6;
+      g.strokeStyle = s.boosted
+        ? `rgba(140,250,255,${(a * 0.9).toFixed(2)})`
+        : `rgba(255,214,110,${(a * 0.65).toFixed(2)})`;
+      g.lineWidth = (s.boosted ? 4.5 : 3) + px(s.radius) * 0.6;
       g.beginPath();
       g.moveTo(x - px(s.vx) * tail, y - px(s.vy) * tail);
       g.lineTo(x, y);
       g.stroke();
-      g.fillStyle = `rgba(255,248,220,${a.toFixed(2)})`;
-      g.beginPath(); g.arc(x, y, Math.max(2, px(s.radius) * 0.7), 0, Math.PI * 2); g.fill();
+      g.fillStyle = s.boosted
+        ? `rgba(240,255,255,${a.toFixed(2)})`
+        : `rgba(255,248,220,${a.toFixed(2)})`;
+      g.beginPath(); g.arc(x, y, Math.max(2, px(s.radius) * (s.boosted ? 0.9 : 0.7)), 0, Math.PI * 2); g.fill();
     }
     g.lineCap = "butt";
   }
@@ -4136,6 +4419,25 @@ export class Game {
       g.lineWidth = 2;
       g.beginPath(); g.arc(px(ring.x), px(ring.y), r, 0, Math.PI * 2); g.stroke();
     }
+  }
+
+  private drawBeams(): void {
+    const g = this.ctx;
+    g.lineCap = "round";
+    for (const b of this.beams) {
+      const f = Math.max(0, b.life / b.max);
+      const x1 = px(b.x1), y1 = px(b.y1), x2 = px(b.x2), y2 = px(b.y2);
+      g.save();
+      g.globalCompositeOperation = "lighter";
+      g.strokeStyle = `rgba(${b.rgb},${(f * 0.55).toFixed(3)})`;
+      g.lineWidth = 5 * f + 1.5;
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.restore();
+      g.strokeStyle = `rgba(240,255,255,${(f * 0.95).toFixed(3)})`;
+      g.lineWidth = 1.6 * f + 0.6;
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    }
+    g.lineCap = "butt";
   }
 
   /**

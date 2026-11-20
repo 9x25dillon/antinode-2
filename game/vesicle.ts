@@ -33,10 +33,11 @@
 // same `pinned` hold a shot lands — which is what makes a dive an ATTACK as
 // well as an escape: drop into the middle of a pack and it comes apart.
 
-import { type Run, kill, particleOf } from "./run.js";
+import { type Run, kill, particleOf, supersOf } from "./run.js";
 import { beast } from "./beasts.js";
 import { rankOf } from "./evolution.js";
 import { perks } from "./forms.js";
+import { PILLAR_CAVITATION_MULT, pillarAt } from "./super.js";
 
 /** Seconds from inflation to landing. */
 export const TRANSIT_TIME = 0.45;
@@ -58,6 +59,8 @@ export interface Transit {
   to: number;
   /** Seconds since inflation. */
   t: number;
+  /** True when launched inside a Pillar: free, twice as fast, wider landing shock. */
+  fast?: boolean;
 }
 
 export type RiseResult = "rising" | "sinking" | "between" | "cooling" | "spent" | "no-plane" | "dead";
@@ -69,7 +72,10 @@ export function inTransit(run: Run): boolean {
 
 /** 0 at inflation, 1 at landing. For drawing. */
 export function transitProgress(run: Run): number {
-  return run.transit ? Math.min(1, run.transit.t / TRANSIT_TIME) : 0;
+  const tr = run.transit;
+  if (!tr) return 0;
+  const dur = tr.fast ? TRANSIT_TIME * 0.5 : TRANSIT_TIME;
+  return Math.min(1, tr.t / dur);
 }
 
 /**
@@ -80,7 +86,8 @@ export function transitProgress(run: Run): number {
 export function waterLayer(run: Run): number {
   const tr = run.transit;
   if (!tr) return run.layer;
-  return tr.t < TRANSIT_TIME / 2 ? tr.from : tr.to;
+  const dur = tr.fast ? TRANSIT_TIME * 0.5 : TRANSIT_TIME;
+  return tr.t < dur / 2 ? tr.from : tr.to;
 }
 
 /**
@@ -94,14 +101,16 @@ export function rise(run: Run, dir: number): RiseResult {
   if (run.phase === "dead" || run.phase === "birth") return "dead";
   if (run.transit) return "between";
   if (run.vesicleCool > 0) return "cooling";
-  const cost = VESICLE_COST * perks(run.habits).vesicleCost;
-  if (run.wave.spent || run.wave.stamina < cost) return "spent";
   const step = dir > 0 ? 1 : -1;
   const to = run.layer + step;
   if (to < 0 || to >= Math.max(1, run.world.mode)) return "no-plane";
+  const p = pillarAt(supersOf(run), run.you.x, run.you.y, run.layer);
+  const fast = !!p && p.layers.includes(to);
+  const cost = fast ? 0 : VESICLE_COST * perks(run.habits).vesicleCost;
+  if (run.wave.spent || run.wave.stamina < cost) return "spent";
 
   run.wave.stamina -= cost;
-  run.transit = { from: run.layer, to, t: 0 };
+  run.transit = fast ? { from: run.layer, to, t: 0, fast: true } : { from: run.layer, to, t: 0 };
   run.layer = BETWEEN;
   run.habits.hops++;
   run.events.push({ kind: "inflate", from: run.transit.from, to });
@@ -115,24 +124,27 @@ export function carryBetween(run: Run, dt: number): void {
   if (!tr) return;
   tr.t += dt;
   run.habits.between += dt;
-  if (tr.t < TRANSIT_TIME) return;
+  const dur = tr.fast ? TRANSIT_TIME * 0.5 : TRANSIT_TIME;
+  if (tr.t < dur) return;
+  const boosted = !!tr.fast;
   run.layer = tr.to;
   run.transit = null;
-  run.vesicleCool = VESICLE_COOL;
+  run.vesicleCool = boosted ? VESICLE_COOL * 0.5 : VESICLE_COOL;
   run.events.push({ kind: "landed", layer: run.layer, x: run.you.x, y: run.you.y });
-  cavitate(run);
+  cavitate(run, boosted);
 }
 
 /** The collapse front, on the plane you just landed on. */
-export function cavitate(run: Run): number {
+export function cavitate(run: Run, boosted = false): number {
   const you = run.you;
   let caught = 0;
   const dead = [];
+  const mult = boosted ? PILLAR_CAVITATION_MULT : 1;
   for (const e of run.entities) {
     if (e.faction !== "beast" || e.layer !== run.layer) continue;
     const dx = e.x - you.x, dy = e.y - you.y;
     const r = Math.hypot(dx, dy);
-    const reach = CAVITATION_REACH * perks(run.habits).cavitationReach + particleOf(e).radius;
+    const reach = CAVITATION_REACH * perks(run.habits).cavitationReach * mult + particleOf(e).radius;
     if (r > reach) continue;
     const f = 1 - r / reach;
     const ux = r > 1e-9 ? dx / r : 1, uy = r > 1e-9 ? dy / r : 0;
