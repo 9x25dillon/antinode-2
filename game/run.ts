@@ -77,7 +77,7 @@ import { type Matter, buildMatter, stepMatter } from "./matter.js";
 import { perks } from "./forms.js";
 import {
   FALL_SCORE, FALL_SCORE_PER_MASS, courtFallen, courtFed, courtSites, kingsLeft, knitAbsent,
-  newCourt, padCourt, seatCourt, standing, unionOf, wakeCourt,
+  newCourt, padCourt, seatCourt, skipLane, standing, stepSkip, unionOf, wakeCourt,
 } from "./court.js";
 import {
   type SuperNet, computeSupers, pillarAt, waveguideAt, wallHit,
@@ -452,6 +452,10 @@ export type Ev =
   | { kind: "king-fell"; layer: number; x: number; y: number; left: number; tamed: boolean }
   /** You arrived on a plane whose throne is not the one you just left. */
   | { kind: "court-seat"; layer: number; awake: boolean; fed: number }
+  /** A skirmisher stopped to show the lane it is about to skip along. */
+  | { kind: "skip-warn"; x: number; y: number; tx: number; ty: number }
+  /** A bracing warden shrugged off part of a hit. */
+  | { kind: "braced"; x: number; y: number }
   | { kind: "organelle"; x: number; y: number }
   /** An arm caught in a burst: thrown back, or absorbed while you offer a bond. */
   | { kind: "riposte"; x: number; y: number; thrown: boolean }
@@ -2795,9 +2799,19 @@ function reign(run: Run, dt: number, taming = false): void {
   // the daze after one, or a snare is deciding where it goes
   let dx: number, dy: number;
   const override = sovereignDrive(run);
+  // A skirmisher's skip yields to a gambit or a snare, never the other way.
+  const skip = override || snared
+    ? null : stepSkip(k, prey(run), sovereignSpeed(k) * adaptation.speed, dt, !winding);
+  if (skip?.fresh) {
+    const lane = skipLane(k);
+    if (lane) run.events.push({ kind: "skip-warn", x: k.x, y: k.y, tx: lane.x, ty: lane.y });
+  }
   if (override) {
     dx = override.x;
     dy = override.y;
+  } else if (skip?.v) {
+    dx = skip.v.x;
+    dy = skip.v.y;
   } else {
     const at = prey(run);
     const hx = at.x - k.x, hy = at.y - k.y;

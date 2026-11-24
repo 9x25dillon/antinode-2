@@ -66,7 +66,7 @@ import {
 } from "../game/run.js";
 import { type Particle } from "../src/gorkov.js";
 import { Water, planeTint } from "./water.js";
-import { KING_KNIT, TEMPERS, type Temper, kingsLeft, standing } from "../game/court.js";
+import { KING_KNIT, TEMPERS, type Temper, kingsLeft, skipLane, standing } from "../game/court.js";
 
 /** Each plane's court colour, "r,g,b": plane 1 gold, 2 violet, 3 cyan, ... */
 const COURT_RGB = ["255,201,74", "196,128,255", "90,224,255", "255,122,182", "140,255,160", "255,150,90"];
@@ -609,6 +609,8 @@ export class Game {
 
   private sparks: Spark[] = [];
   private popups: Popup[] = [];
+  /** Last time a "BRACED" popup was shown, so a held hand does not spam it. */
+  private bracedAt = -1;
   private rings: Ring[] = [];
   private beams: Beam[] = [];
   /**
@@ -1950,6 +1952,16 @@ export class Game {
           this.planeTitleT = 2.4;
           break;
         }
+        case "skip-warn":
+          this.sfx.thump();
+          this.ring(ev.x, ev.y, 10, 70, 0.4, courtRgb(run.seat));
+          break;
+        case "braced":
+          if (this.t - this.bracedAt > 0.5) {
+            this.bracedAt = this.t;
+            this.popups.push({ x: ev.x, y: ev.y, text: "BRACED", life: 0.8, colour: GOLD, big: false });
+          }
+          break;
         case "court-seat": {
           const k = run.court[ev.layer];
           if (run.phase === "reign") {
@@ -4244,6 +4256,30 @@ export class Game {
       g.fillStyle = `rgba(${rgb},0.8)`;
       g.fillText(spec.blurb, x, y - r - 70);
       g.font = `700 10px ${MONO}`;
+      // THE TELLS. A skirmisher about to skip shows the lane it will take; a
+      // warden winding a volley is braced, and wears it as a shell.
+      const lane = skipLane(k);
+      if (lane) {
+        const warn = (k.skip?.warn ?? 0) > 0;
+        const tx = px(lane.x), ty = px(lane.y);
+        g.strokeStyle = `rgba(${rgb},${warn ? (0.5 + 0.5 * Math.sin(this.t * 30)).toFixed(2) : "0.9"})`;
+        g.lineWidth = warn ? 2 : 5;
+        g.setLineDash(warn ? [6, 6] : []);
+        g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke();
+        g.setLineDash([]);
+        g.beginPath(); g.arc(tx, ty, r * 1.2, 0, Math.PI * 2); g.stroke();
+        if (warn) {
+          g.fillStyle = `rgb(${rgb})`;
+          g.fillText("SKIP!", tx, ty - r * 1.2 - 8);
+        }
+      }
+      if (heavy && k.beat <= windLength(this.run)) {
+        g.strokeStyle = "rgba(255,215,110,0.9)";
+        g.lineWidth = 7;
+        g.beginPath(); g.arc(x, y, r * 1.8 + 4, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "rgb(255,215,110)";
+        g.fillText("BRACED · WAIT FOR THE VOLLEY", x, y + r * 1.8 + 22);
+      }
     }
     if (faltering(this.run)) {
       // IT IS OPEN. Said loudly, because it lasts two and a half seconds and it

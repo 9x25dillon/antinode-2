@@ -125,6 +125,8 @@ export interface Sovereign {
   pace?: number;
   /** Volley-interval multiplier from its temperament (below 1 throws more often). */
   tempo?: number;
+  /** Skirmisher's skip (court.ts): seconds to the next, the tell, the lunge. */
+  skip?: { cool: number; warn: number; dash: number; vx: number; vy: number; side: number };
 }
 
 /** Nothing has been fed yet. The throne is where it will wake. */

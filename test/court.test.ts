@@ -6,7 +6,10 @@ import { type Input, bondWithSovereign, crown, enterWorld, startRun, step } from
 import { TAME_TIME } from "../game/ecology.js";
 import { cellFor } from "../game/lattice.js";
 import { cadence, feed, sovereignSpeed } from "../game/world.js";
-import { KING_KNIT, unionOf } from "../game/court.js";
+import {
+  KING_KNIT, SKIP_EVERY, SKIP_TIME, SKIP_WARN, WARDEN_BRACE, unionOf,
+} from "../game/court.js";
+import { hurtSovereign, windLength } from "../game/combat.js";
 import { restore, serialise, snapshot } from "../game/save.js";
 
 const IDLE: Input = { move: { x: 0, y: 0 }, grip: false, dash: false };
@@ -174,5 +177,47 @@ describe("the court: one throne per plane", () => {
     assert.equal(back.seat, 1);
     assert.equal(back.throne, back.court[1], "the seat is the court's own throne, not a copy");
     assert.deepEqual(back.court[0].fed, ["222"]);
+  });
+
+  it("a skirmisher stops to show its lane, then skips along it", () => {
+    const run = startRun(16);
+    const n = run.court.length;
+    for (const k of run.court) feed(k, cellFor("222"));
+    crown(run);
+    run.layer = n - 1;
+    step(run, IDLE, 1 / 60);
+    const k = run.throne;
+    assert.equal(k.temper, "skirmisher");
+    run.you.x = k.x + 150e-6; run.you.y = k.y;
+    const dt = 1 / 60;
+    let warnAt: { x: number; y: number } | null = null;
+    let lane: { tx: number; ty: number } | null = null;
+    for (let i = 0; i < 60 * (SKIP_EVERY + 1) && !warnAt; i++) {
+      step(run, IDLE, dt);
+      const ev = run.events.find((e) => e.kind === "skip-warn");
+      if (ev && ev.kind === "skip-warn") { warnAt = { x: k.x, y: k.y }; lane = { tx: ev.tx, ty: ev.ty }; }
+      run.events.length = 0;
+    }
+    assert.ok(warnAt && lane, "it gives a tell");
+    for (let i = 0; i < Math.round(60 * (SKIP_WARN + SKIP_TIME)) + 2; i++) step(run, IDLE, dt);
+    const moved = Math.hypot(k.x - warnAt!.x, k.y - warnAt!.y);
+    assert.ok(moved > 40e-6, `it skipped (${(moved * 1e6).toFixed(0)} um)`);
+    // It went where it said, give or take the field pulling on it.
+    const miss = Math.hypot(k.x - lane!.tx, k.y - lane!.ty);
+    assert.ok(miss < moved * 0.5, `along the lane it showed (missed by ${(miss * 1e6).toFixed(0)} um)`);
+  });
+
+  it("a warden winding a volley is braced and takes less damage", () => {
+    const run = startRun(17);
+    for (const k of run.court) feed(k, cellFor("622"));
+    crown(run);
+    const k = run.throne;
+    assert.equal(k.temper, "warden");
+    k.beat = 10;   // not winding
+    const open = hurtSovereign(run, 10);
+    k.beat = windLength(run) * 0.5;   // winding
+    const braced = hurtSovereign(run, 10);
+    assert.ok(Math.abs(braced - open * WARDEN_BRACE) < 1e-9, `${braced} vs ${open}`);
+    assert.ok(run.events.some((e) => e.kind === "braced"));
   });
 });
