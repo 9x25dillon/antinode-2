@@ -77,7 +77,7 @@ import { type Matter, buildMatter, stepMatter } from "./matter.js";
 import { perks } from "./forms.js";
 import {
   FALL_SCORE, FALL_SCORE_PER_MASS, courtFallen, courtFed, courtSites, kingsLeft, knitAbsent,
-  newCourt, padCourt, seatCourt, skipLane, standing, stepSkip, unionOf, wakeCourt,
+  newCourt, padCourt, seatCourt, skipLane, standing, stepGuard, stepSkip, unionOf, wakeCourt,
 } from "./court.js";
 import {
   type SuperNet, computeSupers, pillarAt, waveguideAt, wallHit,
@@ -456,6 +456,10 @@ export type Ev =
   | { kind: "skip-warn"; x: number; y: number; tx: number; ty: number }
   /** A bracing warden shrugged off part of a hit. */
   | { kind: "braced"; x: number; y: number }
+  /** A duelist starts raising its guard. */
+  | { kind: "guard-up"; x: number; y: number }
+  /** A duelist's guard threw your shot back at you. */
+  | { kind: "parried"; x: number; y: number }
   | { kind: "organelle"; x: number; y: number }
   /** An arm caught in a burst: thrown back, or absorbed while you offer a bond. */
   | { kind: "riposte"; x: number; y: number; thrown: boolean }
@@ -2802,6 +2806,7 @@ function reign(run: Run, dt: number, taming = false): void {
   // A skirmisher's skip yields to a gambit or a snare, never the other way.
   const skip = override || snared
     ? null : stepSkip(k, prey(run), sovereignSpeed(k) * adaptation.speed, dt, !winding);
+  if (!snared && stepGuard(k, dt)) run.events.push({ kind: "guard-up", x: k.x, y: k.y });
   if (skip?.fresh) {
     const lane = skipLane(k);
     if (lane) run.events.push({ kind: "skip-warn", x: k.x, y: k.y, tx: lane.x, ty: lane.y });

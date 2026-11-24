@@ -66,7 +66,9 @@ import {
 } from "../game/run.js";
 import { type Particle } from "../src/gorkov.js";
 import { Water, planeTint } from "./water.js";
-import { KING_KNIT, TEMPERS, type Temper, kingsLeft, skipLane, standing } from "../game/court.js";
+import {
+  GUARD_TIME, GUARD_WARN, KING_KNIT, TEMPERS, type Temper, kingsLeft, skipLane, standing,
+} from "../game/court.js";
 
 /** Each plane's court colour, "r,g,b": plane 1 gold, 2 violet, 3 cyan, ... */
 const COURT_RGB = ["255,201,74", "196,128,255", "90,224,255", "255,122,182", "140,255,160", "255,150,90"];
@@ -1952,6 +1954,15 @@ export class Game {
           this.planeTitleT = 2.4;
           break;
         }
+        case "guard-up":
+          this.ring(ev.x, ev.y, 10, 55, 0.35, courtRgb(run.seat));
+          break;
+        case "parried":
+          this.sfx.thump();
+          this.shake = Math.max(this.shake, 6);
+          this.burst(ev.x, ev.y, 16, courtRgb(run.seat));
+          this.popups.push({ x: ev.x, y: ev.y, text: "PARRIED", life: 0.9, colour: RED, big: true });
+          break;
         case "skip-warn":
           this.sfx.thump();
           this.ring(ev.x, ev.y, 10, 70, 0.4, courtRgb(run.seat));
@@ -4272,6 +4283,25 @@ export class Game {
           g.fillStyle = `rgb(${rgb})`;
           g.fillText("SKIP!", tx, ty - r * 1.2 - 8);
         }
+      }
+      // A duelist's guard: an arc on your side of it, forming, then solid.
+      const gd = k.guard;
+      if (k.temper === "duelist" && gd && (gd.warn > 0 || gd.up > 0)) {
+        const face = Math.atan2(this.run.you.y - k.y, this.run.you.x - k.x);
+        const rising = gd.warn > 0;
+        const f = rising ? 1 - gd.warn / GUARD_WARN : 1;
+        const half = 1.2 * f;
+        g.strokeStyle = rising ? `rgba(${rgb},${(0.3 + 0.5 * f).toFixed(2)})` : `rgb(${rgb})`;
+        g.lineWidth = rising ? 3 : 8;
+        g.beginPath(); g.arc(x, y, r * 1.8 + 8, face - half, face + half); g.stroke();
+        if (!rising) {
+          const left = gd.up / GUARD_TIME;
+          g.lineWidth = 2;
+          g.strokeStyle = "rgba(255,255,255,0.8)";
+          g.beginPath(); g.arc(x, y, r * 1.8 + 15, face - 1.2 * left, face + 1.2 * left); g.stroke();
+        }
+        g.fillStyle = `rgb(${rgb})`;
+        g.fillText(rising ? "RAISING ITS GUARD" : "GUARD UP · HOLD FIRE", x, y + r * 1.8 + 22);
       }
       if (heavy && k.beat <= windLength(this.run)) {
         g.strokeStyle = "rgba(255,215,110,0.9)";
