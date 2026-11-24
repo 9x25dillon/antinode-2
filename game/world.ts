@@ -117,6 +117,14 @@ export interface Sovereign {
   beat: number;
   /** Its volleys turn, so the gaps between lobes move and cannot be camped. */
   spin: number;
+  /** Antinode II court: this king has fallen while others still stood. */
+  fell?: boolean;
+  /** Antinode II court: the temperament its water gave it (court.ts), if any. */
+  temper?: string;
+  /** Speed multiplier from its temperament. */
+  pace?: number;
+  /** Volley-interval multiplier from its temperament (below 1 throws more often). */
+  tempo?: number;
 }
 
 /** Nothing has been fed yet. The throne is where it will wake. */
@@ -160,7 +168,7 @@ export function volley(s: Sovereign): Dir[] {
 
 /** Seconds between volleys. A bigger king is slower but hits with more arms. */
 export function cadence(s: Sovereign): number {
-  return Math.max(1.15, 3.1 - s.mass * 0.045);
+  return Math.max(1.15, 3.1 - s.mass * 0.045) * (s.tempo ?? 1);
 }
 
 /**
@@ -187,7 +195,7 @@ export function sovereignInertia(s: Sovereign): number {
 
 /** How fast it drags itself toward you, m/s. */
 export function sovereignSpeed(s: Sovereign): number {
-  return 2.4e-5 + s.freedom * 8e-7;
+  return (2.4e-5 + s.freedom * 8e-7) * (s.pace ?? 1);
 }
 
 // ── worlds ──────────────────────────────────────────────────────────────────

@@ -39,7 +39,7 @@ import { pointGroup } from "../src/pointgroups.js";
 import { COLS, CRYSTAL, OPEN, PORT, ROWS, SOLID, STRATA } from "./matter.js";
 
 export const SAVE_SCHEMA = "antinode2.save";
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** Refused, with the path that was refused and why. */
 export class SaveError extends Error {
@@ -278,6 +278,13 @@ const MIGRATIONS: Readonly<Record<number, (file: Record<string, unknown>) => Rec
     const habits = { flung: 0, hits: 0, hops: 0, between: 0, built: 0, dives: 0, escapes: 0, ...old };
     return { ...file, run: { ...run, habits } };
   },
+  // 4 -> 5, one throne per plane (court.ts): a run from before had one throne,
+  // which becomes the floor's. The other planes' thrones are put up empty on
+  // the first step.
+  4: (file) => {
+    const run = object(file.run, "run");
+    return { ...file, run: { ...run, court: [run.throne], seat: 0 } };
+  },
 };
 
 function object(v: unknown, what: string): Record<string, unknown> {
@@ -412,6 +419,19 @@ function audit(o: Record<string, unknown>): void {
   finite(throne.y, "run.throne.y");
   if (throne.hm !== "") group(throne.hm, "run.throne.hm");
   for (const [i, hm] of list(throne.fed, "run.throne.fed").entries()) group(hm, `run.throne.fed[${i}]`);
+  const court = list(o.court, "run.court");
+  if (court.length < 1) throw new SaveError("run.court has no thrones");
+  for (const [c, raw] of court.entries()) {
+    const k = object(raw, `run.court[${c}]`);
+    finite(k.x, `run.court[${c}].x`);
+    finite(k.y, `run.court[${c}].y`);
+    finite(k.hp, `run.court[${c}].hp`);
+    if (k.hm !== "") group(k.hm, `run.court[${c}].hm`);
+    for (const [i, hm] of list(k.fed, `run.court[${c}].fed`).entries()) group(hm, `run.court[${c}].fed[${i}]`);
+  }
+  if (!Number.isInteger(o.seat) || (o.seat as number) < 0 || (o.seat as number) >= court.length) {
+    throw new SaveError("run.seat is not a plane of the court");
+  }
 
   const bond = object(o.bond, "run.bond");
   if (!(bond.limbReadyAt instanceof Map)) throw new SaveError("run.bond.limbReadyAt is not a map");
@@ -484,7 +504,10 @@ function assemble(file: SaveFile): Run {
     if (!c) { c = cellFor(hm); made.set(hm, c); }
     return { ...c };
   });
-  return { ...o, structures, bodies, cells, events: [], rand: rng(file.rng) } as unknown as Run;
+  const run = { ...o, structures, bodies, cells, events: [], rand: rng(file.rng) } as unknown as Run;
+  // The throne you stand at is one of the court: one object, not a copy of it.
+  run.court[run.seat] = run.throne;
+  return run;
 }
 
 /**

@@ -33,8 +33,9 @@ Each rung is something the existing maths already knows how to say:
 | 1b | Make it drastic: much stronger shots that pierce, diving dodges everything, landing releases a cavitation shockwave; water graphics (`app/water.ts`) | **Built** |
 | 2 | **The ladder from crystal to life:** chains, folding, Platonic shells, the icosahedral capsid. Finished shells defend their plane like towers; the capsid replicates | **Built** |
 | 3 | **Into the matter:** sink into the bound field and become it; travel the matter by retuning your own frequency; slabs between strata carry you only at their thickness resonance | **Built** (2026-11-14) |
-| 2 | Defense towers (each of the 11 crystal cells drives its own small field) and several bosses you build per level, one throne per plane | Next |
-| 3 | Super structures: crystals stacked through planes (pillars, waveguides, walls that sound can't pass) | Later |
+| 2 | Defense towers: each of the 11 crystal cells drives its own small field (`game/towers.ts`) | **Built** (2026-11-19) |
+| 2 | **The court:** one throne per plane, each fed and crowned into its own king (`game/court.ts`) | **Built** (2026-11-24) |
+| 3 | Super structures: crystals stacked through planes: pillars, waveguides, walls that sound can't pass (`game/super.ts`) | **Built** (2026-11-19) |
 | 4a | **Forms from play:** your body is drawn as the form your strongest habit grew (lancer, diver, mason, phantom), tier 1 at its pace and tier 2 at three times. Looks only | **Built** (2026-11-14) |
 | 4b | **Forms carry perks:** lancer shots fly faster and pin longer; diver vesicles cost less and land wider; mason buildings are stronger; phantom leaks less and tunes faster in the matter | **Built** (2026-11-14) |
 | — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
@@ -170,3 +171,15 @@ Balance check (`test/matter.test.ts`): a bot that follows the route and never do
 - **Mouse steering in the matter** was steering toward a point in the WATER, so a mouse player drifted in a direction unrelated to the board. It now aims at the tile under the pointer (`app/matter-view.ts` `tileUnder`).
 - **Lesson cards** inside the matter, once each: YOU ARE A FREQUENCY, OPEN FIELD LEAKS, THE WAY UP IS A FREQUENCY, HOLD IT IN A WALL, THE KEEPER.
 - **Save audit** now checks the matter's lattice spacings, route and Keeper.
+
+## The court — `game/court.ts` (built 2026-11-24)
+
+Every plane of the stack has its own throne, each standing somewhere different (plane 1 where the old throne stood, the others on a ring around it). You feed each throne separately, standing on its plane; what you feed each one is the king it becomes. Crowning (from any plane) wakes every throne that was fed.
+
+- **Only the king on your plane fights.** `run.throne` is always the throne of the plane you stand on, so every older rule (feeding, discharges, shots, volleys, taming) is about the king in front of you. A king's arms travel in its own water only, so changing plane dodges them.
+- **A king you leave knits** back 2% of its max HP a second (`KING_KNIT`). Changing plane is a choice of fight, not a free reset.
+- **A king that falls while others stand** pays score, gives +1 integrity, and leaves its plane quiet. The world is born only when every king you woke is down (killed or bonded).
+- **Waveguide echo shots** travel on the other plane and can wound the king there while you fight this one.
+- **The next world is made from everything the court was fed**, replayed as one sovereign (`unionOf`), so splitting cells across planes changes the fights, never the inheritance.
+- **Temperaments** (only when two or more kings wake together; a lone king is unchanged): the floor's king is a **Warden** (×1.35 HP, ×0.7 speed, volleys ×1.25 apart, knits ×1.5), the top plane's a **Skirmisher** (×0.7 HP, ×1.6 speed, volleys ×0.7 apart, knits ×0.5), any plane between a **Duelist** (unchanged). The direction follows the stack, which gets lighter going up; the numbers are gameplay (`TEMPERS`).
+- Save version 5: a v4 file's one throne becomes plane 1's; the other thrones are put up empty on the first step.

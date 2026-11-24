@@ -76,6 +76,10 @@ import { trapPositions } from "../src/fields.js";
 import { type Matter, buildMatter, stepMatter } from "./matter.js";
 import { perks } from "./forms.js";
 import {
+  FALL_SCORE, FALL_SCORE_PER_MASS, courtFallen, courtFed, courtSites, kingsLeft, knitAbsent,
+  newCourt, padCourt, seatCourt, standing, unionOf, wakeCourt,
+} from "./court.js";
+import {
   type SuperNet, computeSupers, pillarAt, waveguideAt, wallHit,
   PILLAR_PULSE_EVERY, PILLAR_PULSE_HOLD, PILLAR_PULSE_REACH, PILLAR_STAMINA_BONUS,
   WAVEGUIDE_DRIFT, WALL_HOLD, WALL_SHOVE,
@@ -385,6 +389,9 @@ export interface Bolt {
   x: number; y: number; vx: number; vy: number; life: number; born: number;
   /** Caught in a burst and going back at the king. It no longer hurts you. */
   thrown?: boolean;
+  /** Antinode II: the plane of the king that threw it. Arms travel in one
+   *  water only; undefined (older saves) means every plane. */
+  layer?: number;
 }
 
 // ── the run ─────────────────────────────────────────────────────────────────
@@ -441,6 +448,10 @@ export type Ev =
   | { kind: "spent" }
   | { kind: "guard"; x: number; y: number }
   | { kind: "tamed"; x: number; y: number }
+  /** Antinode II court: a king fell (or was tamed) and others still stand. */
+  | { kind: "king-fell"; layer: number; x: number; y: number; left: number; tamed: boolean }
+  /** You arrived on a plane whose throne is not the one you just left. */
+  | { kind: "court-seat"; layer: number; awake: boolean; fed: number }
   | { kind: "organelle"; x: number; y: number }
   /** An arm caught in a burst: thrown back, or absorbed while you offer a bond. */
   | { kind: "riposte"; x: number; y: number; thrown: boolean }
@@ -610,7 +621,12 @@ export interface Run {
    */
   arriving: number;
   bolts: Bolt[];
+  /** The throne of the plane you stand on: always one of `court`. */
   throne: Sovereign;
+  /** Antinode II: one throne per plane, indexed by plane (court.ts). */
+  court: Sovereign[];
+  /** Which plane's throne `throne` is. */
+  seat: number;
   /** Cells in hand, not yet placed or fed. */
   cells: Cell[];
   integrity: number;
@@ -685,6 +701,8 @@ export function startRun(seed = 1, ebb = false): Run {
     ebb: false,
     bolts: [],
     throne: emptyThrone(START.x + ARENA_W / 2, START.y + ARENA_H / 2),
+    court: [],
+    seat: 0,
     cells: [],
     integrity: MAX_INTEGRITY,
     iframe: 0,
@@ -712,6 +730,9 @@ export function startRun(seed = 1, ebb = false): Run {
   run.delivered = suspension(run);
   run.spacing = workableSpacing(run.bound.omega, world.medium, reachOf(BUILDABLE[0]));
   run.ebb = ebb;
+  run.court = newCourt(courtSites(
+    { x: run.throne.x, y: run.throne.y }, Math.max(1, world.mode), run.bounds, THRONE_RADIUS));
+  run.throne = run.court[0];
   return run;
 }
 
@@ -874,6 +895,7 @@ export function step(run: Run, input: Input, dt: number): void {
   // asking to throw is asking to hold first — one button gathers and fires.
   const firing = !!input.fire && (input.fire.x !== 0 || input.fire.y !== 0);
   const grips = input.grip || firing;
+  holdCourt(run, dt);
 
   // You are a body before you are a player. The drive is set, the trap is put
   // where the stick asked, and then the water moves you along with everything
@@ -988,7 +1010,9 @@ export function step(run: Run, input: Input, dt: number): void {
   flyShots(run, dt);
   stepSupers(run, dt, prevT, input.move);
   stepTowers(run, dt, prevT, !!input.tame);
-  if (run.phase === "reign" && run.throne.awake && run.throne.hp <= 0) { birth(run); return; }
+  if (run.phase === "reign" && run.throne.awake && run.throne.hp <= 0 && !run.throne.fell) {
+    if (kingFalls(run, false)) { birth(run); return; }
+  }
   contact(run, dt);
   if (input.tame) bondWithSovereign(run, dt);
   else run.bond.progress = 0;
@@ -2434,12 +2458,14 @@ export type CrownResult = "crowned" | "nothing-fed" | "wrong-phase";
 /** Wake what you made. */
 export function crown(run: Run): CrownResult {
   if (run.phase !== "settle") return "wrong-phase";
-  if (run.throne.fed.length === 0) return "nothing-fed";
-  run.throne.awake = true;
+  if (!courtFed(run.court)) return "nothing-fed";
+  wakeCourt(run.court);
   run.phase = "reign";
   run.spawnIn = 2;
   resetFray(run);
-  run.events.push({ kind: "crown", group: run.throne.hm, mass: run.throne.mass });
+  // Named for the king that woke, which may stand on another plane than yours.
+  const woke = run.throne.awake ? run.throne : run.court.find((k) => k.awake) ?? run.throne;
+  run.events.push({ kind: "crown", group: woke.hm, mass: woke.mass });
   return "crowned";
 }
 
@@ -2654,7 +2680,7 @@ export function discharge(run: Run, s: Structure): number {
   damage = hurtSovereign(run, damage);
   if (damage > 0) run.events.push({ kind: "sovereign-hit", x: k.x, y: k.y });
   run.events.push({ kind: "discharge", x: s.x, y: s.y, group: s.hm, damage });
-  if (k.awake && k.hp <= 0) birth(run);
+  if (k.awake && k.hp <= 0) topple(run);
   return damage;
 }
 
@@ -2748,6 +2774,9 @@ export function wearing(run: Run): boolean {
 
 function reign(run: Run, dt: number, taming = false): void {
   const k = run.throne;
+  // ANTINODE II: the throne on this plane may be empty, or its king already
+  // down. Then nothing here fights; arms already thrown keep flying.
+  if (!standing(k)) { flyBolts(run, dt); return; }
   const form = formFor(run.world.aeon);
   const adaptation = ADAPTATIONS[form];
 
@@ -2808,7 +2837,7 @@ function reign(run: Run, dt: number, taming = false): void {
     if (run.rand() < dt * WEAR_TICKS_PER_SECOND) {
       run.events.push({ kind: "wearing", x: k.x, y: k.y });
     }
-    if (k.hp <= 0) { birth(run); return; }
+    if (k.hp <= 0) { topple(run); return; }
   }
 
   // it eats what you built
@@ -2855,7 +2884,7 @@ function reign(run: Run, dt: number, taming = false): void {
         for (const [dx, dy] of arms) {
           run.bolts.push({
             x: k.x, y: k.y, vx: dx * boltSpeed, vy: dy * boltSpeed,
-            life: BOLT_LIFE, born: run.t,
+            life: BOLT_LIFE, born: run.t, layer: run.seat,
           });
         }
         run.events.push({ kind: "volley", x: k.x, y: k.y, arms: arms.length });
@@ -2863,13 +2892,73 @@ function reign(run: Run, dt: number, taming = false): void {
     }
   }
   frayStep(run, dt);
+  flyBolts(run, dt);
+}
 
+function flyBolts(run: Run, dt: number): void {
   for (const b of run.bolts) {
     b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
   }
   run.bolts = run.bolts.filter(
     (bo) => bo.life > 0 && bo.x > run.bounds.x - 20e-6 && bo.x < run.bounds.x + run.bounds.w + 20e-6
       && bo.y > run.bounds.y - 20e-6 && bo.y < run.bounds.y + run.bounds.h + 20e-6);
+}
+
+// ── the court: one throne per plane (court.ts) ─────────────────────────────
+
+/**
+ * Keep `run.throne` on the plane you stand on, grow the court when the stack
+ * opens, and let the kings you are not facing knit.
+ */
+function holdCourt(run: Run, dt: number): void {
+  if (!run.court || run.court.length === 0) run.court = [run.throne];
+  if (!Number.isInteger(run.seat)) run.seat = 0;
+  padCourt(run, Math.max(1, run.world.mode), THRONE_RADIUS);
+  if (seatCourt(run)) {
+    // The old king's gambit belonged to that water; it does not follow you.
+    resetFray(run);
+    if (run.phase === "reign" || run.throne.fed.length > 0) {
+      run.events.push({
+        kind: "court-seat", layer: run.seat, awake: standing(run.throne), fed: run.throne.fed.length,
+      });
+    }
+  }
+  if (run.phase === "reign") knitAbsent(run, dt);
+}
+
+/** The king on your plane is down: the world is born if it was the last. */
+export function topple(run: Run): void {
+  if (kingFalls(run, false)) birth(run);
+}
+
+/**
+ * The king on your plane is down (killed, or tamed when `tamed`). Returns true
+ * when it was the last one standing and the world should be born.
+ */
+function kingFalls(run: Run, tamed: boolean, k: Sovereign = run.throne): boolean {
+  // A bonded king lives; only a killed one is at zero.
+  if (!tamed) k.hp = 0;
+  const first = !k.fell;
+  k.fell = true;
+  if (courtFallen(run.court)) return true;
+  if (!first) return false;
+  // Out of the fight but alive: nothing that asks "is a king awake" sees it.
+  if (tamed) k.awake = false;
+  run.score += FALL_SCORE + k.mass * FALL_SCORE_PER_MASS;
+  run.integrity = Math.min(maxIntegrity(run), run.integrity + 1);
+  const layer = Math.max(0, run.court.indexOf(k));
+  run.bolts = run.bolts.filter((b) => b.layer !== undefined && b.layer !== layer);
+  if (k === run.throne) resetFray(run);
+  run.events.push({
+    kind: "king-fell", layer, x: k.x, y: k.y, left: kingsLeft(run.court), tamed,
+  });
+  return false;
+}
+
+/** A king on ANOTHER plane went down (a Waveguide echo shot reached it). */
+export function kingDownAway(run: Run, k: Sovereign): void {
+  if (run.phase !== "reign") return;
+  if (kingFalls(run, false, k)) birth(run);
 }
 
 /** Holding the bond through the whole interval is required; damage interrupts it. */
@@ -2882,8 +2971,9 @@ export function bondWithSovereign(run: Run, dt: number): boolean {
   if (run.bond.progress < tameTime(run)) return false;
   recruit(run);
   run.events.push({ kind: "tamed", x: run.throne.x, y: run.throne.y });
-  run.bolts = [];
-  birth(run);
+  run.bolts = run.bolts.filter((b) => b.layer !== undefined && b.layer !== run.seat);
+  run.bond.progress = 0;
+  if (kingFalls(run, true)) birth(run);
   return true;
 }
 
@@ -2934,6 +3024,7 @@ function contact(run: Run, dt: number): void {
 
   for (const b of run.bolts) {
     if (b.thrown || b.life <= 0) continue;   // yours now, going the other way
+    if (b.layer !== undefined && b.layer !== run.layer) continue;   // another water's arm
     if (Math.hypot(b.x - run.you.x, b.y - run.you.y) < BOLT_TOUCH) {
       bite += 1; b.life = 0; volleyed = true;
     }
@@ -2996,8 +3087,12 @@ function contact(run: Run, dt: number): void {
  * Some of what you built survives as ruins — weaker, half taken, but standing.
  */
 export function birth(run: Run): void {
-  const k = run.throne;
   if (run.phase !== "reign") return;
+  // ANTINODE II: the next world is everything the whole court was fed.
+  const k = run.court.length > 1 ? unionOf(run.court, run.throne) : run.throne;
+  run.throne = k;
+  run.court = [k];
+  run.seat = 0;
   const next = worldFrom(k, run.world.aeon + 1);
   run.phase = "birth";
   run.aeonsSurvived++;
@@ -3049,7 +3144,9 @@ export function enterWorld(run: Run): void {
   // What you folded comes with you: life is the one thing a new world inherits whole.
   carryAssemblies(run);
   const site = throneSite(run, fell.x, fell.y);
-  run.throne = emptyThrone(site.x, site.y);
+  run.court = newCourt(courtSites(site, Math.max(1, w.mode), run.bounds, THRONE_RADIUS));
+  run.seat = Math.max(0, Math.min(run.court.length - 1, run.layer));
+  run.throne = run.court[run.seat];
   run.bolts = [];
   run.lure = null;
   // NEW WORLD, NEW WATER. This is the only place the count resets, and that is

@@ -66,6 +66,11 @@ import {
 } from "../game/run.js";
 import { type Particle } from "../src/gorkov.js";
 import { Water, planeTint } from "./water.js";
+import { KING_KNIT, TEMPERS, type Temper, kingsLeft, standing } from "../game/court.js";
+
+/** Each plane's court colour, "r,g,b": plane 1 gold, 2 violet, 3 cyan, ... */
+const COURT_RGB = ["255,201,74", "196,128,255", "90,224,255", "255,122,182", "140,255,160", "255,150,90"];
+function courtRgb(layer: number): string { return COURT_RGB[layer % COURT_RGB.length]; }
 import {
   type Moment, drawAssemblies, drawChainInHand, drawLadder, drawMoment, momentFor, momentForShell,
 } from "./life.js";
@@ -1799,8 +1804,17 @@ export class Game {
           break;
         case "crown":
           this.flash = 0.9; this.flashRed = false; this.shake = 10;
-          this.sfx.spent();
-          this.say(`${ev.group} WAKES  ·  MASS ${ev.mass}`);
+          {
+            const woke = run.court.filter((k) => k.awake);
+            if (woke.length > 1) {
+              this.sfx.courtWake(run.court.flatMap((k, layer) => k.awake ? [layer] : []), run.court.length);
+            } else {
+              this.sfx.spent();
+            }
+            this.say(woke.length > 1
+              ? `THE COURT WAKES  ·  ${woke.map((k) => `${TEMPERS[(k.temper ?? "duelist") as Temper].name} ${k.hm}`).join("  ·  ")}`
+              : `${ev.group} WAKES  ·  MASS ${ev.mass}`);
+          }
           this.teach("crown");
           if (run.throne.anchored) this.teach("anchored");
           break;
@@ -1920,6 +1934,35 @@ export class Game {
           this.say("MITOCHONDRION GROWN · CHARGES WHILE YOU EXPLORE · RETURN FOR STAMINA");
           this.sfx.capture(3);
           break;
+        case "king-fell": {
+          const rgb = courtRgb(ev.layer);
+          this.flash = 0.7; this.flashRed = false; this.shake = 12;
+          this.hitstop = Math.max(this.hitstop, 0.12);
+          this.sfx.capture(5);
+          this.ring(ev.x, ev.y, 16, 260, 1.1, rgb);
+          this.ring(ev.x, ev.y, 8, 160, 0.8, "255,255,255");
+          this.burst(ev.x, ev.y, 40, rgb);
+          this.water.ripple(px(ev.x), px(ev.y), 320, 1.4, 1);
+          this.say(`THE KING OF PLANE ${ev.layer + 1} ${ev.tamed ? "IS BONDED" : "FALLS"}  ·  `
+            + `${ev.left} ${ev.left === 1 ? "KING STANDS" : "KINGS STAND"}  ·  CHANGE PLANE TO FIND ${ev.left === 1 ? "IT" : "THEM"}`);
+          this.planeTitle = ev.tamed ? "A KING IS BONDED" : "A KING FALLS";
+          this.planeSub = `${ev.left} OF THE COURT STILL STAND  ·  +1 INTEGRITY`;
+          this.planeTitleT = 2.4;
+          break;
+        }
+        case "court-seat": {
+          const k = run.court[ev.layer];
+          if (run.phase === "reign") {
+            this.say(ev.awake
+              ? `PLANE ${ev.layer + 1}: ITS KING  ·  ${Math.ceil(k?.hp ?? 0)} / ${k?.maxHp ?? 0}  ·  IT KNIT WHILE YOU WERE GONE`
+              : kingsLeft(run.court) > 0
+                ? `PLANE ${ev.layer + 1}: NO KING STANDS HERE  ·  ${kingsLeft(run.court)} ELSEWHERE`
+                : `PLANE ${ev.layer + 1}: A QUIET THRONE`);
+          } else if (ev.fed > 0) {
+            this.say(`PLANE ${ev.layer + 1}'S THRONE  ·  FED ${ev.fed}  ·  EACH PLANE CROWNS ITS OWN KING`);
+          }
+          break;
+        }
         case "tamed":
           this.burst(ev.x, ev.y, 28, JADE);
           this.say("BONDED · A SOVEREIGN WILL TRAVEL WITH YOU");
@@ -2280,6 +2323,7 @@ export class Game {
     this.drawResonanceStructures();
     this.drawBound();
     this.drawThrone();
+    this.drawCourt();
     this.drawTrails();
     this.drawEntities();
     drawAssemblies(g, this.run, this.viewPlane(), this.t);
@@ -2316,6 +2360,7 @@ export class Game {
     else {
       this.drawThroneBearing();
       this.drawHud();
+      this.drawCourtHud();
       if (this.screen === "birth") this.drawBirth();
       if (this.screen === "dead") this.drawDead();
       if (this.paused) this.drawPaused();
@@ -3706,10 +3751,33 @@ export class Game {
     }
   }
 
+  /** The court member the player should travel toward now. */
+  private courtTarget(): { king: Run["throne"]; layer: number } {
+    const run = this.run;
+    if (run.phase !== "reign" || standing(run.throne)) {
+      return { king: run.throne, layer: run.seat };
+    }
+    return run.court
+      .map((king, layer) => ({ king, layer }))
+      .filter(({ king }) => standing(king))
+      .sort((a, b) => {
+        const plane = Math.abs(a.layer - run.layer) - Math.abs(b.layer - run.layer);
+        if (plane !== 0) return plane;
+        return Math.hypot(a.king.x - run.you.x, a.king.y - run.you.y)
+          - Math.hypot(b.king.x - run.you.x, b.king.y - run.you.y);
+      })[0] ?? { king: run.throne, layer: run.seat };
+  }
+
   private drawThroneBearing(): void {
     const run = this.run;
     if (run.phase === "birth" || run.phase === "dead") return;
-    const k = run.throne;
+    // Once this water's king is down, the old marker must not keep leading the
+    // player back to a fight they already won. Track the nearest surviving
+    // member of the court instead; changing plane and crossing the pool are
+    // then one readable journey rather than two unrelated guesses.
+    const target = this.courtTarget();
+    const k = target.king;
+    const targetLayer = target.layer;
     const sx = px(k.x) - this.cam.x;
     const sy = px(k.y) - this.cam.y;
     const inset = 34;
@@ -3726,8 +3794,9 @@ export class Game {
     );
     const markX = cx + Math.cos(a) * d, markY = cy + Math.sin(a) * d;
 
-    const awake = k.awake && k.hp > 0;
-    const rgb = awake ? "255,90,90" : "255,201,74";
+    const awake = standing(k);
+    const acrossPlanes = targetLayer !== run.layer;
+    const rgb = awake ? courtRgb(targetLayer) : "255,201,74";
     const pulse = 0.55 + 0.45 * Math.sin(this.t * (awake ? 6 : 2.4));
 
     g.save();
@@ -3747,12 +3816,108 @@ export class Game {
     g.textAlign = "center";
     g.fillStyle = `rgba(${rgb},${(0.5 + pulse * 0.35).toFixed(2)})`;
     g.fillText(
-      `${awake ? "THE KING" : "THE THRONE"}  ·  ${far}`
+      `${awake ? acrossPlanes ? `PLANE ${targetLayer + 1} KING` : "THE KING" : "THE THRONE"}  ·  ${far}`
       + `${near ? `  ·  ${featureName(near.feature)}` : ""}`,
       Math.min(Math.max(cx + Math.cos(a) * (d - 22), 96), VIEW_W - 96),
       Math.min(Math.max(cy + Math.sin(a) * (d - 22), 16), VIEW_H - 10),
     );
     g.textAlign = "left";
+  }
+
+  /**
+   * The thrones of the OTHER planes, seen through the stack. Each plane's
+   * throne stands somewhere different, so where you fight depends on which
+   * water you are in. A king you have left is drawn knitting.
+   */
+  private drawCourt(): void {
+    const run = this.run;
+    if (!run.court || run.court.length < 2 || run.phase === "birth" || run.phase === "dead") return;
+    const g = this.ctx;
+    const R = px(THRONE_RADIUS);
+    run.court.forEach((k, i) => {
+      if (k === run.throne || !this.onCamera(k.x, k.y, 80)) return;
+      const x = px(k.x), y = px(k.y);
+      const rgb = courtRgb(i);
+      const up = standing(k);
+      const pulse = 0.5 + 0.5 * Math.sin(this.t * (up ? 5 : 1.6) + i);
+      const a = up ? 0.35 + pulse * 0.35 : k.fell ? 0.12 : k.fed.length ? 0.3 : 0.16;
+      g.strokeStyle = `rgba(${rgb},${a.toFixed(2)})`;
+      g.lineWidth = up ? 2.5 : 1.2;
+      g.setLineDash(up ? [] : [2, 6]);
+      g.beginPath(); g.arc(x, y, up ? R * 1.6 + pulse * 4 : R, 0, Math.PI * 2); g.stroke();
+      g.setLineDash([]);
+      if (up) {
+        // its health, as an arc that refills while you are away
+        const f = Math.max(0, k.hp / Math.max(1, k.maxHp));
+        g.strokeStyle = `rgba(${rgb},0.85)`;
+        g.lineWidth = 3;
+        g.beginPath(); g.arc(x, y, R * 1.6 + 9, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); g.stroke();
+        // a ghost of its group, so you can tell which king waits where
+        g.fillStyle = `rgba(${rgb},${(0.15 + pulse * 0.15).toFixed(2)})`;
+        g.beginPath(); g.arc(x, y, R * 0.9, 0, Math.PI * 2); g.fill();
+      }
+      g.font = `700 9px ${MONO}`;
+      g.textAlign = "center";
+      g.fillStyle = `rgba(${rgb},${Math.min(1, a + 0.35).toFixed(2)})`;
+      const label = up ? `PLANE ${i + 1} · ${k.temper && k.temper in TEMPERS ? TEMPERS[k.temper as Temper].name : "KING"} ${k.hm} · ${Math.ceil(k.hp)}/${k.maxHp} · KNITTING`
+        : k.fell ? `PLANE ${i + 1} · FALLEN`
+          : k.fed.length ? `PLANE ${i + 1} · ${k.hm} · FED ${k.fed.length}`
+            : `PLANE ${i + 1} · EMPTY THRONE`;
+      g.fillText(label, x, y - (up ? R * 1.6 + 18 : R + 10));
+      g.textAlign = "left";
+    });
+  }
+
+  /** One pip per plane: who holds which water. Shown once anything is fed. */
+  private drawCourtHud(): void {
+    const run = this.run;
+    if (this.screen !== "play" || !run.court || run.court.length < 2) return;
+    if (run.phase !== "reign" && !run.court.some((k) => k.fed.length > 0)) return;
+    const g = this.ctx;
+    const n = run.court.length;
+    const gap = 74;
+    const x0 = VIEW_W / 2 - ((n - 1) * gap) / 2;
+    const y = VIEW_H - 84;
+    g.font = `700 9px ${MONO}`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = DIM;
+    g.fillText("THE COURT", VIEW_W / 2, y - 10);
+    run.court.forEach((k, i) => {
+      const x = x0 + i * gap;
+      const rgb = courtRgb(i);
+      const here = i === run.layer;
+      const up = standing(k);
+      g.strokeStyle = `rgba(${rgb},${here ? 1 : 0.5})`;
+      g.lineWidth = here ? 2 : 1;
+      g.beginPath(); g.arc(x - 22, y + 6, 6, 0, Math.PI * 2); g.stroke();
+      if (up) {
+        g.fillStyle = `rgba(${rgb},0.9)`;
+        g.beginPath();
+        g.moveTo(x - 22, y + 6);
+        g.arc(x - 22, y + 6, 6, -Math.PI / 2, -Math.PI / 2 + (k.hp / Math.max(1, k.maxHp)) * Math.PI * 2);
+        g.closePath(); g.fill();
+      } else if (k.fell) {
+        g.strokeStyle = `rgba(${rgb},0.8)`;
+        g.beginPath(); g.moveTo(x - 26, y + 2); g.lineTo(x - 18, y + 10); g.stroke();
+      }
+      g.fillStyle = `rgba(${rgb},${here ? 1 : 0.6})`;
+      g.textAlign = "left";
+      g.fillText(up ? `P${i + 1} ${k.hm}` : k.fell ? `P${i + 1} DOWN` : k.fed.length ? `P${i + 1} ${k.hm}·${k.fed.length}` : `P${i + 1} —`,
+        x - 12, y + 6);
+    });
+    // The king you came for is not in this water.
+    if (run.phase === "reign" && !standing(run.throne) && kingsLeft(run.court) > 0) {
+      const where = run.court.map((k, i) => (standing(k) ? i + 1 : 0)).filter((i) => i > 0);
+      const pulse = 0.55 + 0.45 * Math.sin(this.t * 5);
+      g.textAlign = "center";
+      g.font = `700 11px ${MONO}`;
+      g.fillStyle = `rgba(255,201,74,${pulse.toFixed(2)})`;
+      g.fillText(`NO KING IN THIS WATER  ·  ${where.length === 1 ? "PLANE" : "PLANES"} ${where.join(" & ")}  ·  `
+        + `THEY KNIT ${(KING_KNIT * 100).toFixed(0)}%/S WHILE YOU ARE AWAY`, VIEW_W / 2, y - 26);
+    }
+    g.textAlign = "left";
+    g.textBaseline = "top";
   }
 
   private drawThrone(): void {
@@ -4058,6 +4223,28 @@ export class Game {
     g.fillStyle = INK;
     g.textAlign = "center";
     g.fillText(ADAPTATIONS[form].name, x, y - r - 57);
+    // A COURT'S KING wears its water: a halo in its plane's colour, its
+    // temperament over its head. A skirmisher's halo spins fast, a warden's
+    // is thick and slow.
+    if (k.temper && k.temper in TEMPERS) {
+      const spec = TEMPERS[k.temper as Temper];
+      const rgb = courtRgb(this.run.seat);
+      const heavy = k.temper === "warden", quick = k.temper === "skirmisher";
+      const spin = this.t * (quick ? 4.5 : heavy ? 0.6 : 1.5);
+      g.strokeStyle = `rgba(${rgb},0.75)`;
+      g.lineWidth = heavy ? 6 : quick ? 1.5 : 3;
+      g.setLineDash(quick ? [4, 10] : heavy ? [22, 8] : [10, 8]);
+      g.lineDashOffset = -spin * 20;
+      g.beginPath(); g.arc(x, y, r * 1.8 + 14, 0, Math.PI * 2); g.stroke();
+      g.setLineDash([]); g.lineDashOffset = 0;
+      g.font = `700 11px ${MONO}`;
+      g.fillStyle = `rgb(${rgb})`;
+      g.fillText(`${spec.name} OF PLANE ${this.run.seat + 1}`, x, y - r - 82);
+      g.font = `600 9px ${MONO}`;
+      g.fillStyle = `rgba(${rgb},0.8)`;
+      g.fillText(spec.blurb, x, y - r - 70);
+      g.font = `700 10px ${MONO}`;
+    }
     if (faltering(this.run)) {
       // IT IS OPEN. Said loudly, because it lasts two and a half seconds and it
       // is the only moment in a fight when bonding is actually on offer.
@@ -4250,6 +4437,12 @@ export class Game {
     const cue = 70e-6;
     for (const b of run.bolts) {
       if (!this.onCamera(b.x, b.y, 40)) continue;
+      // Another water's arms: seen through the stack, they cannot reach you.
+      if (b.layer !== undefined && b.layer !== run.layer) {
+        g.fillStyle = `rgba(${courtRgb(b.layer)},${(Math.min(1, b.life) * 0.25).toFixed(2)})`;
+        g.beginPath(); g.arc(px(b.x), px(b.y), 2.5, 0, Math.PI * 2); g.fill();
+        continue;
+      }
       const x = px(b.x), y = px(b.y);
       const a = Math.min(1, b.life);
       if (b.thrown) {
@@ -4996,7 +5189,9 @@ export class Game {
     const spent = run.delivered >= suspension(run)
       && run.entities.filter((e) => e.faction === "motif").length < suspension(run) * 0.4;
     const hint = run.phase === "reign"
-      ? faltering(run)
+      ? !standing(run.throne)
+        ? "NO KING IN THIS WATER   ·   CHANGE PLANE TO THE ONE STILL STANDING"
+      : faltering(run)
         ? `IT FALTERS  ·  GET INSIDE ${(TAME_REACH * 1e6).toFixed(0)} UM AND HOLD ${G.crown}`
       : vulnerable(run.throne, tameHealth(run))
         ? `HOLD ${G.crown} NEAR THE BOSS TO BOND   ·   LET GO TO KEEP FIGHTING`
@@ -5007,8 +5202,8 @@ export class Game {
           + "A NEW WORLD IS THE ONLY NEW WATER"
       : run.cells.length > 0
         ? `${G.place} BUILDS ON THE RING   ·   ${G.crown} ON THE THRONE FEEDS IT INSTEAD`
-        : run.throne.fed.length > 0
-          ? `HOLD ${G.crown} TO WAKE IT   ·   TAP IT ON THE THRONE TO FEED MORE`
+        : run.court.some((k) => k.fed.length > 0)
+          ? `HOLD ${G.crown} TO WAKE THE COURT   ·   EVERY PLANE'S THRONE CROWNS ITS OWN KING`
           : `${G.dash} THROUGH THE DRIFTERS TO GATHER THEM   ·   FOUR MAKES A CELL`;
     g.fillText(hint, VIEW_W / 2, VIEW_H - 16);
     g.textAlign = "left";
@@ -5048,6 +5243,7 @@ export class Game {
       g.fillStyle = "rgba(255,255,255,0.9)";
       g.beginPath(); g.arc(x + 3, py, 3, 0, Math.PI * 2); g.fill();
     }
+    const pursuit = this.courtTarget();
     ps.forEach((z, i) => {
       const py = y + h * (1 - z / CHANNEL_HEIGHT);
       const on = i === run.layer;
@@ -5057,6 +5253,42 @@ export class Game {
       if (on) {
         g.fillStyle = `rgb(${JADE})`;
         g.beginPath(); g.arc(x + 3, py, 2.6, 0, Math.PI * 2); g.fill();
+      }
+
+      // The depth control is also the court map. A hollow pip is an empty
+      // throne, a filled arc is a living king's remaining health, and a cross
+      // is a fight already won. The next king pulses where the player must
+      // rise or sink, instead of leaving that instruction in a separate HUD.
+      const king = run.court[i];
+      if (!king) return;
+      const rgb = courtRgb(i);
+      const kx = x - 8;
+      const up = standing(king);
+      const target = up && i === pursuit.layer;
+      if (target) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.t * 6);
+        g.strokeStyle = `rgba(${rgb},${(0.3 + pulse * 0.5).toFixed(2)})`;
+        g.lineWidth = 1.5;
+        g.beginPath(); g.arc(kx, py, 5 + pulse * 2, 0, Math.PI * 2); g.stroke();
+      }
+      g.strokeStyle = `rgba(${rgb},${on || target ? 1 : 0.55})`;
+      g.lineWidth = on || target ? 1.6 : 1;
+      g.beginPath(); g.arc(kx, py, 3.2, 0, Math.PI * 2); g.stroke();
+      if (up) {
+        const health = Math.max(0, Math.min(1, king.hp / Math.max(1, king.maxHp)));
+        g.fillStyle = `rgba(${rgb},${on || target ? 0.95 : 0.55})`;
+        g.beginPath();
+        g.moveTo(kx, py);
+        g.arc(kx, py, 3.2, -Math.PI / 2, -Math.PI / 2 + health * Math.PI * 2);
+        g.closePath(); g.fill();
+      } else if (king.fell) {
+        g.beginPath();
+        g.moveTo(kx - 2.5, py - 2.5); g.lineTo(kx + 2.5, py + 2.5);
+        g.moveTo(kx + 2.5, py - 2.5); g.lineTo(kx - 2.5, py + 2.5);
+        g.stroke();
+      } else if (king.fed.length > 0) {
+        g.fillStyle = `rgba(${rgb},0.65)`;
+        g.beginPath(); g.arc(kx, py, 2, 0, Math.PI * 2); g.fill();
       }
     });
 

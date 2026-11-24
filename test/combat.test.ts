@@ -841,11 +841,16 @@ test("a leech eats a building, and lifting it out from under one answers it", ()
   const e = newBeast(run, "leech", { x: s.x + 40e-6, y: s.y });
   e.layer = run.layer;
   run.entities = [e];
+  let pinned = 0;
   for (let i = 0; i < 60 * (GNAW_TIME + 2) && run.structures.length; i++) {
     step(run, IDLE, DT);
+    pinned = Math.max(pinned, e.pinned ?? 0);
     run.events.length = 0;
   }
-  assert.equal(run.structures.length, 0, "it finishes the building");
+  // Since the towers (towers.ts, 2026-11-19), a crystal defends itself: a lone
+  // 2 is a polar LANCE, and it pins the leech before the meal is finished.
+  assert.equal(run.structures.length, 1, "a lone lance is not eaten");
+  assert.ok(pinned > 0, "because it pins the leech that came for it");
 
   const lifted = quiet();
   const s2 = structureFrom(12, "2", lifted.you.x + 220e-6, lifted.you.y);
@@ -854,8 +859,8 @@ test("a leech eats a building, and lifting it out from under one answers it", ()
   const e2 = newBeast(lifted, "leech", { x: s2.x + 30e-6, y: s2.y });
   e2.layer = lifted.layer;
   lifted.entities = [e2];
-  for (let i = 0; i < 60 * 2; i++) { step(lifted, IDLE, DT); lifted.events.length = 0; }
-  assert.ok(e2.dwell > 0, "it has fastened on");
+  // Its own lance would pin it off (above), so it is put on already fastened.
+  e2.dwell = 0.5;
   lifted.you.x = s2.x; lifted.you.y = s2.y;      // walk over to it
   assert.equal(liftCell(lifted), "lifted");
   step(lifted, IDLE, DT);

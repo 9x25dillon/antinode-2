@@ -195,6 +195,26 @@ export class Sfx {
     this.tone(392, 0.5, "sine", 0.035, undefined, 0.18);
   }
 
+  /**
+   * Several waters crowning at once. Each occupied plane contributes one
+   * voice, low floor to high surface, then the whole court resolves together.
+   * The register is a depth map rather than a scientific frequency claim.
+   */
+  courtWake(layers: number[], planes: number): void {
+    const top = Math.max(1, planes - 1);
+    layers.forEach((layer, i) => {
+      const depth = Math.max(0, Math.min(1, layer / top));
+      const root = 110 * Math.pow(2, depth);
+      const type: OscillatorType = depth < 0.34 ? "sawtooth" : depth > 0.66 ? "square" : "triangle";
+      this.tone(root, 0.75, type, 0.035, root * 1.5, i * 0.1);
+      this.tone(root * 2, 0.55, "sine", 0.022, undefined, i * 0.1 + 0.06);
+    });
+    const resolveAt = layers.length * 0.1 + 0.12;
+    this.tone(220, 0.9, "sine", 0.04, undefined, resolveAt);
+    this.tone(330, 0.9, "triangle", 0.032, undefined, resolveAt);
+    this.tone(440, 1.1, "sine", 0.025, undefined, resolveAt);
+  }
+
   /** A companion answering its call. */
   call(): void {
     this.tone(392, 0.09, "triangle", 0.035, undefined, 0);

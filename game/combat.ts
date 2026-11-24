@@ -29,7 +29,7 @@
 // game it has always been.
 
 import {
-  type Bolt, type Run, BOLT_LIFE, BOLT_SPEED, VOLLEY_WIND, birth, kill, prey,
+  type Bolt, type Run, BOLT_LIFE, BOLT_SPEED, VOLLEY_WIND, kill, prey, topple,
 } from "./run.js";
 import { beast } from "./beasts.js";
 import { together } from "./depth.js";
@@ -332,7 +332,7 @@ export function riposte(
     // Its own arm knocks the next volley back, but never one it has drawn.
     if (k.beat > windLength(run)) k.beat += RIPOSTE_STAGGER;
     run.events.push({ kind: "riposte-hit", x: k.x, y: k.y, damage });
-    if (k.hp <= 0) { birth(run); break; }
+    if (k.hp <= 0) { topple(run); break; }
   }
   run.bolts = run.bolts.filter((b) => b.life > 0);
 }
@@ -507,6 +507,7 @@ export function frayStep(run: Run, dt: number): void {
     for (const [dx, dy] of f.echo.arms) {
       const bolt: Bolt = {
         x: k.x, y: k.y, vx: dx * f.echo.speed, vy: dy * f.echo.speed, life: BOLT_LIFE, born: run.t,
+        layer: run.seat,
       };
       run.bolts.push(bolt);
     }

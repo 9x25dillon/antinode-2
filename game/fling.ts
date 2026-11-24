@@ -32,7 +32,7 @@
 // once and does not ask which ones were deep. That is why gathering is still
 // the first thing you do, and why a plane rich in motifs is worth travelling to.
 
-import { type Run, type Entity, kill, particleOf, seated, supersOf } from "./run.js";
+import { type Run, type Entity, kill, kingDownAway, particleOf, seated, supersOf } from "./run.js";
 import { beast } from "./beasts.js";
 import { sovereignParticle } from "./world.js";
 import { hurtSovereign, riposteDamage } from "./combat.js";
@@ -223,14 +223,27 @@ export function flyShots(run: Run, dt: number): void {
     }
     if (s.life <= 0) continue;
 
-    // The king is big enough to stand in every plane at once.
-    if (fighting(run) && Math.hypot(s.x - k.x, s.y - k.y) < kingR + s.radius) {
-      s.life = 0;
-      const damage = hurtSovereign(run, flingDamage(run, s.parts.length));
-      if (damage > 0) {
-        run.habits.hits++;
-        run.events.push({ kind: "shot-king", x: s.x, y: s.y, damage });
+    // ANTINODE II court: each king stands in its own water. A shot hits the
+    // king on the plane it travels in, so a Waveguide's echo shot can wound a
+    // king on another plane while you fight this one.
+    const target = run.court?.[s.layer] ?? k;
+    if (target === k) {
+      if (fighting(run) && s.layer === run.seat && Math.hypot(s.x - k.x, s.y - k.y) < kingR + s.radius) {
+        s.life = 0;
+        const damage = hurtSovereign(run, flingDamage(run, s.parts.length));
+        if (damage > 0) {
+          run.habits.hits++;
+          run.events.push({ kind: "shot-king", x: s.x, y: s.y, damage });
+        }
       }
+    } else if (run.phase === "reign" && target.awake && target.hp > 0
+      && Math.hypot(s.x - target.x, s.y - target.y) < sovereignParticle(target).radius + s.radius) {
+      s.life = 0;
+      const damage = Math.min(target.hp, flingDamage(run, s.parts.length));
+      target.hp -= damage;
+      run.habits.hits++;
+      run.events.push({ kind: "shot-king", x: s.x, y: s.y, damage });
+      if (target.hp <= 0) kingDownAway(run, target);
     }
   }
   if (echoes.length > 0) run.shots.push(...echoes);

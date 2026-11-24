@@ -309,6 +309,10 @@ const SHARED_BY_DESIGN = new Set([
   // `crystalOf` takes the world's medium as the crystal's matrix. A medium is
   // replaced whole when the water changes and never written into.
   "run.world.medium = run.crystal.matrix",
+  // The throne you face IS one of the court (court.ts). This one is written
+  // into, so it is not safe by being frozen: `assemble` in save.ts rejoins the
+  // two on load, and court.test.ts checks the restored run shares them again.
+  "run.throne = run.court[*]",
 ]);
 
 test("everything a run shares between two places is something a save knows about", () => {
