@@ -1,0 +1,895 @@
+================================================================================
+ MeM0_ rY  —  the field of efficiency and optimism
+ Antinode II design reference: consciousness theories as game physics
+ Written 2026-11-11. Reference only; nothing here is built yet.
+================================================================================
+
+WHAT THIS IS
+------------
+The player is a sound wave that has become conscious (docs/SEQUEL.md). This file
+takes the best-known current scientific claims about consciousness, starting
+with microtubules, and turns each one into a GENERATOR: a small dynamical system
+inside the game. Every generator feeds one shared scalar field, MeM0_ rY
+(code name `mem0ry`, symbol M). M gives the player two things:
+
+  eta   (efficiency) : actions cost less, and holding kills faster
+  omega (optimism)   : a reserve that keeps the playthrough running. When the
+                       run would end, the reserve pays for a continue.
+
+HONESTY LINE. These are game mechanics INSPIRED by the theories. None of the
+theories is established, several contradict each other, and some are disputed.
+Section 2 gives the real status of each claim so the game never presents them as
+fact. Taking mechanics from a theory is like taking them from flOw: we use the
+shape of the idea, not a claim that it is true.
+
+THE PHYSICS RULE STILL HOLDS. "Nothing moves but the sound field, and nothing
+dies except by being held." M never pushes anything. It only changes numbers:
+stamina cost, regen, how long a hold must last, and the continue reserve. The
+acoustic field (Gor'kov potential, src/gorkov.ts) is still the only force.
+
+
+================================================================================
+ 1. CONTENTS
+================================================================================
+  2. The claims, and their real scientific status
+  3. The field equation for M
+  4. The generators (one per theory), with their maths
+  5. How M is spent: efficiency, optimism, continues
+  6. Feedback loops and stability
+  7. Numerical integration (what runs each frame)
+  8. Reference trajectory: one scripted 180 s playthrough
+  9. What the trajectory taught us (tuning notes)
+ 10. Mapping onto the existing code and the ladder
+ 11. Parameter table
+ 12. Sources
+ Appendix A. The simulation script (Python, reproduces section 8 exactly)
+
+
+================================================================================
+ 2. THE CLAIMS, AND THEIR REAL STATUS (as of late 2026)
+================================================================================
+
+ # | Theory / claim                        | Status
+---+---------------------------------------+------------------------------------
+ 1 | Orch-OR: microtubules + objective     | Minority view, actively disputed.
+   | reduction (Penrose & Hameroff)        | New supportive hints (below), the
+   |                                       | core quantum claim is unconfirmed.
+ 2 | Integrated Information Theory (IIT    | Major theory; 2023 open letter by
+   | 4.0, Tononi et al.)                   | >100 researchers called it
+   |                                       | pseudoscience; heavily debated.
+ 3 | Global Neuronal Workspace (Dehaene,   | Major theory. 2025 COGITATE
+   | Changeux, Baars)                      | adversarial test challenged some of
+   |                                       | its predictions and IIT's.
+ 4 | Recurrent Processing Theory (Lamme)   | Mainstream contender.
+ 5 | Higher-Order Theories (Rosenthal,     | Mainstream contender.
+   | Lau, LeDoux, Brown)                   |
+ 6 | Predictive processing / Free Energy   | Very popular framework; critics say
+   | Principle (Friston, Seth, Clark)      | it explains too much to be tested.
+ 7 | Attention Schema Theory (Graziano)    | Contender; mechanistic, testable.
+ 8 | Electromagnetic field theories        | Fringe-to-minority (cemi field,
+   | (McFadden's cemi; Pockett)            | McFadden 2002, 2020).
+ 9 | Dendritic Integration Theory (Aru,    | Newer; grounded in measured
+   | Suzuki, Larkum 2020)                  | anaesthesia effects on L5 neurons.
+10 | Critical brain hypothesis (Beggs &    | Well supported as a description of
+   | Plenz 2003)                           | cortex; its link to consciousness is
+   |                                       | a hypothesis.
+11 | Perturbational Complexity Index (PCI, | An empirical MEASURE, not a theory.
+   | Casali, Massimini et al. 2013)        | Clinically validated cutoff
+   |                                       | PCI* ~ 0.31 (Casarotto 2016).
+12 | Neural synchrony (gamma/thalamo-      | Long-standing; synchrony is real,
+   | cortical binding)                     | its role is debated.
+13 | Nuclear-spin cognition: Posner        | Speculative (Fisher 2015). One odd
+   | molecules (Fisher)                    | supporting result: xenon isotopes
+   |                                       | with nuclear spin were weaker
+   |                                       | anaesthetics in mice (Li 2018).
+
+Microtubules in more detail, since they are the centre of the request:
+  - Structure (solid fact): hollow tubes of alpha/beta-tubulin dimers, usually
+    13 protofilaments, ~25 nm outside, ~15 nm inside, dimer 8 nm long, so
+    13 x 125 = 1625 dimers per micrometre. A helical lattice with a seam.
+  - Dynamic instability (solid fact; Mitchison & Kirschner 1984): each tube
+    switches randomly between growing and shrinking ("catastrophe", "rescue").
+  - Orch-OR claim: tubulins hold quantum superpositions; when the separated
+    mass-energy E_G of a superposition reaches the threshold, it collapses by
+    itself after tau ~ hbar / E_G (Penrose), and each collapse is a moment of
+    experience. Hameroff ties these moments to ~40 Hz gamma (tau ~ 25 ms).
+  - Against it: Tegmark (2000) estimated decoherence in ~1e-13 s, far too fast.
+    Hagan, Hameroff & Tuszynski (2002) argued for ~1e-5 to 1e-4 s. Donadi et al.
+    (2021, Nature Physics) ran an underground test that ruled out the simplest
+    parameter-free version of Diosi–Penrose gravitational collapse.
+  - Recent hints for it: Wiest et al. (2024, eNeuro): rats given the
+    microtubule-stabilising drug epothilone B took longer to go unconscious
+    under isoflurane. Babcock et al. (2024, J. Phys. Chem. B): networks of
+    tryptophan in microtubules show UV superradiance, a collective quantum
+    optical effect, at room temperature. Neither shows quantum effects cause
+    consciousness.
+
+The theory list follows the field's own short-list, e.g. Butlin, Long et al.
+(2023) "Consciousness in Artificial Intelligence", which drew "indicator
+properties" from theories 2–7.
+
+
+================================================================================
+ 3. THE FIELD EQUATION FOR M
+================================================================================
+
+M(x, y, p, t) >= 0 lives on a coarse grid on each plane p (the strata). It is a
+screened diffusion (reaction–diffusion) field:
+
+    dM/dt  =  D * Laplacian(M)  -  M / tau_M  +  S(x, y, p, t)  +  B(t)
+
+  D       diffusion: the field spreads out from where it is made
+  tau_M   lifetime: M fades unless it is fed (no free permanent buff)
+  S       local sources: the generators in section 4
+  B       broadcast: when the workspace ignites, a source appears on EVERY
+          plane at once (section 4.3). This is the only non-local term.
+
+Walls are no-flux (dM/dn = 0). Planes do not diffuse into each other. Only B
+connects them, which makes "broadcast" a real, readable event.
+
+Steady state around one point source of strength q (2D, infinite plane):
+
+    M(r) = (q / (2 pi D)) * K0(r / lambda),     lambda = sqrt(D * tau_M)
+
+K0 is the modified Bessel function. Lambda is the screening length: how far a
+generator's influence reaches. With D = 0.8 cells^2/s and tau_M = 6 s,
+lambda = 2.2 cells. Generators are local unless they broadcast.
+
+Upper bound (no runaway): with all sources bounded by S_max,
+
+    M  <=  tau_M * (S_max + B_max)
+
+so M can never blow up as long as each generator is bounded (section 6).
+
+
+================================================================================
+ 4. THE GENERATORS
+================================================================================
+
+Each generator has a state, an equation and an output. The outputs combine as:
+
+    S_shells   = a_cemi * |sum_i e^{i theta_i}| * Q      (at each shell)
+    S_player   = a_dit  * burst * Q  +  OR pulses        (at the player)
+    B          = a_gnw  * w * Q   while ignited          (every plane)
+
+    Q = c(sigma) * g_pci * (1/2 + Phi'/2) * (1/2 + q_fep/2) * (1/2 + q_self/2)
+
+Q is the "quality" multiplier in [0, 1]: critical, complex, integrated,
+well-predicted, self-aware play makes every source stronger. Every term in Q
+is bounded, so Q is bounded.
+
+--------------------------------------------------------------------------------
+4.1 MICROTUBULES + ORCH-OR  —  "moments"
+--------------------------------------------------------------------------------
+Built at the PROTEIN rung: a microtubule is a protein polymer, a chain that has
+learned to be a tube. 13 protofilaments is NOT a crystallographic symmetry
+(only n = 1, 2, 3, 4, 6 are; src/platonic.ts). It is a helix, like the
+"forbidden" folded shapes in the ladder.
+
+(a) Dynamic instability, the two-state model of Dogterom & Leibler (1993).
+    Each tube j has length L_j and a state (growing or shrinking):
+
+      growing   : dL/dt = +v_g,   switches to shrinking at rate f_c (catastrophe)
+      shrinking : dL/dt = -v_s,   switches to growing   at rate f_r (rescue)
+
+    Mean drift   J = (v_g f_r - v_s f_c) / (f_c + f_r)
+    If J < 0 the length stays bounded, with mean
+                 <L> = v_g v_s / (v_s f_c - v_g f_r)
+    If J > 0 the tubes grow without limit (unbounded phase).
+
+    GAME: M acts as the stabiliser (the epothilone effect from Wiest 2024):
+          f_c = f_c0 / (1 + k_stab * M)
+    More M -> fewer catastrophes -> longer tubes -> more coherent tubulin. That
+    is a positive feedback; section 6 bounds it.
+
+(b) Coherence. C counts tubulins currently in superposition.
+
+      dC/dt = 13 * v_g * (number of growing tubes)  -  Gamma_d * C
+      Gamma_d = Gamma_0 * exp((T - 25 C) / 10 C)  +  Gamma_hit * hits
+                                                 +  Gamma_transit (while diving)
+
+    Hot water decoheres faster (ties into game/thermal.ts). Being hit
+    decoheres. Diving between planes is total decoherence (you are on no plane).
+
+(c) Objective reduction. Penrose's tau = hbar / E_G, with E_G proportional to
+    C, so the collapse happens when the accumulated action reaches hbar:
+
+      Lambda(t) = integral of (E_G / hbar) dt = integral of C / H dt
+      when Lambda >= 1:  a MOMENT fires
+                         pulse = a_or * C deposited into M at the player
+                         C -> 0, Lambda -> 0
+
+    H = hbar/eps_g is a game constant (400 tubulin*s), so with C ~ 200 a moment
+    comes every ~2 s. (Real scale: hbar = 1.0546e-34 J*s; Penrose–Hameroff
+    estimate ~1e10 superposed tubulins for 25 ms. The game is many orders of
+    magnitude slower so a human can see it.)
+
+    A big coherent mass collapses SOONER (tau ~ 1/C). This is the fun part:
+    stabilise and protect your tubes and the moments come faster and bigger.
+
+--------------------------------------------------------------------------------
+4.2 NEURAL SYNCHRONY  —  Kuramoto oscillators (the shells sing together)
+--------------------------------------------------------------------------------
+Every finished shell (tower) is an oscillator with phase theta_i and natural
+frequency omega_i (T, O and I shells sing at slightly different pitches).
+
+      d theta_i/dt = omega_i + K * r * sin(psi - theta_i)
+      r e^{i psi}  = (1/N) * sum_j e^{i theta_j}          (order parameter)
+
+  r = 0: incoherent, r = 1: fully locked.
+  For a Lorentzian spread of half-width gamma, locking starts at K_c = 2 gamma
+  and above it r = sqrt(1 - K_c / K) (Kuramoto 1975, the exact result for
+  infinite N).
+
+  GAME: K = K0 + k_K * M(at the shells), capped at K_max. M buys coupling,
+  coupling buys sync, sync buys M. The player SEES it: rings around shells pulse
+  in step once locked.
+
+--------------------------------------------------------------------------------
+4.3 GLOBAL NEURONAL WORKSPACE  —  ignition and broadcast
+--------------------------------------------------------------------------------
+One workspace unit w in [0, 1] with recurrent self-excitation and slow
+adaptation a:
+
+      tau_w dw/dt = -w + sigmoid( beta * (J w + I - theta - g_a a) )
+      tau_a da/dt = -a + w
+      I = 0.6 r + 0.5 min(1, OR pulse)   (synchrony and moments push it)
+
+  Without adaptation this is bistable (it lights and stays lit). With it, it
+  makes discrete IGNITIONS: a fast all-or-none rise, then fatigue. Each
+  ignition is a broadcast: B adds M to EVERY plane at once. That is the GNW
+  claim made literal: content becomes conscious when it is broadcast globally.
+  The player can be on the floor and feel the top plane brighten.
+
+--------------------------------------------------------------------------------
+4.4 RECURRENT PROCESSING  —  echo
+--------------------------------------------------------------------------------
+Lamme: feed-forward sweeps are unconscious; recurrence (feedback) is what makes
+them conscious. GAME: a shot (feed-forward) gives nothing. A shot that hits and
+whose ripple returns to you (the echo, already drawn in app/water.ts) adds a
+small M source. Formally, source = a_rpt * overlap(outgoing ripple, returning
+ripple). In the sim this is folded into the DIT burst term.
+
+--------------------------------------------------------------------------------
+4.5 DENDRITIC INTEGRATION THEORY  —  coincidence bursts
+--------------------------------------------------------------------------------
+Layer-5 pyramidal neurons fire bursts when top-down input (apical dendrite)
+and bottom-up input (basal dendrite) coincide. Anaesthesia cuts the coupling
+between the two (Suzuki & Larkum 2020).
+
+      burst = g_couple * sigmoid(k (apical - 1/2)) * sigmoid(k (basal - 1/2))
+      apical = your intent (how much you are gripping or aiming)
+      basal  = what the world is doing near you (event rate)
+      g_couple = 0 while you are between planes (the dive is the anaesthetic)
+
+  GAME: you only earn this when you are both trying AND something is
+  happening. Pure button-mashing in an empty sea gives nothing.
+
+--------------------------------------------------------------------------------
+4.6 CRITICAL BRAIN  —  the branching ratio sigma
+--------------------------------------------------------------------------------
+sigma = average number of events each event triggers (a kill that frees a
+shot that pierces into another kill...). sigma < 1: cascades die out. sigma > 1:
+they explode. At sigma = 1 cascade sizes follow a power law (exponent -3/2) and
+dynamic range is greatest (Kinouchi & Copelli 2006).
+
+      sigma_hat = (events caused by an event) / (events), over a 10 s window
+      c(sigma)  = exp( -(ln sigma)^2 / (2 s^2) ),   s = 0.25
+
+  c peaks at 1 when play is exactly critical. Timid play (0.6) gives 0.12; wild
+  chain reactions (1.4) give 0.40. The field rewards the edge of chaos.
+
+--------------------------------------------------------------------------------
+4.7 PCI  —  the complexity of how you play
+--------------------------------------------------------------------------------
+Every action becomes a symbol (fire, hop, build, fold, grip, dodge, ...) in the
+habit stream (already counted in run.habits). PCI-like score:
+
+      PCI = LZ76(last n symbols) * log_k(n) / n,   n = 96, k = alphabet size
+      g_pci = sigmoid( (PCI - 0.31) / 0.05 )
+
+  LZ76 is the Lempel–Ziv phrase count. 0.31 is the real clinical cutoff, used
+  as a nod. Spamming one action drives PCI toward 0 and shuts the field off:
+  "unconscious play". This is the main anti-grind lever.
+
+--------------------------------------------------------------------------------
+4.8 IIT  —  Phi over what you built
+--------------------------------------------------------------------------------
+True Phi is computationally intractable (exponential in system size). We use a
+proxy over the graph of your shells (edge when two shells are within
+interaction range, planes counted as distance):
+
+      Phi' = lambda_2(L_norm) * (0.3 + 0.7 * H_phase)
+
+  lambda_2 is the Fiedler value of the normalised graph Laplacian: 0 if the
+  graph falls apart into pieces (a "free cut", zero integration), larger when
+  every cut is costly. H_phase is the normalised entropy of shell phases
+  (differentiation). Integrated AND differentiated is what IIT values. A
+  scattered build or a single giant clump both score low.
+
+--------------------------------------------------------------------------------
+4.9 PREDICTIVE PROCESSING / FREE ENERGY  —  being unsurprised
+--------------------------------------------------------------------------------
+The wave keeps a belief mu about the hunter arrival rate and a precision pi.
+
+      epsilon = observed - mu
+      mu  <- mu + kappa * pi * epsilon / (1 + pi)
+      pi  <- pi + rate * (1/epsilon^2 - pi),  clamped
+      F   =  (1/2) pi epsilon^2  -  (1/2) ln pi     (Gaussian free energy)
+      q_fep = sigmoid( -(F_avg - 0.5) )
+
+  A sudden change in the world (more hunters) spikes F and weakens the field
+  until the belief catches up. In a later version mu could be shown on the HUD
+  as the wave's "expectation".
+
+--------------------------------------------------------------------------------
+4.10 ATTENTION SCHEMA + HIGHER-ORDER  —  the self-model
+--------------------------------------------------------------------------------
+AST: the brain keeps a simplified model of its own attention. The wave keeps a
+schema s that follows where its grip really is (a), with a lag:
+
+      ds/dt = (a - s) / tau_s,        e_self = time-average of |a - s|
+      q_self = 1 / (1 + e_self / 0.2)
+
+HOT adds a confidence report: before a risky action the game may show a
+confidence c; reward when c matches the outcome (good calibration, Brier
+score). Steady, readable play keeps the self-model accurate. Flailing breaks it.
+
+--------------------------------------------------------------------------------
+4.11 CEMI ELECTROMAGNETIC FIELD  —  why sync makes the field loud
+--------------------------------------------------------------------------------
+McFadden: a field summed from many synchronised sources is what unifies
+experience. In-phase sources add amplitudes, out-of-phase ones cancel:
+
+      amplitude = |sum_i e^{i theta_i}| = N r      (exactly)
+
+  Incoherent N shells give ~sqrt(N). Locked N shells give N. So towers in sync
+  make M scale linearly with how many you built. This is the term that turns
+  "build more shells" into "build shells that sing together".
+
+--------------------------------------------------------------------------------
+4.12 POSNER MOLECULES  —  the reserve that remembers
+--------------------------------------------------------------------------------
+Fisher proposed that nuclear spins in calcium-phosphate clusters could hold
+quantum information for a very long time. GAME: this is where M is STORED.
+
+      dR/dt = rho * M(player) * g_pci  -  R / tau_R,     tau_R = 600 s
+
+  R decays very slowly, carries across worlds and is saved with the run. It is
+  the "memory" in MeM0_ rY.
+
+
+================================================================================
+ 5. HOW M IS SPENT
+================================================================================
+
+Efficiency (local; read at the player's position), saturating so it cannot
+reach 100%:
+
+      eta = eta_max * M_p / (M_p + M_half),    eta_max = 0.6, M_half = 0.8
+
+      stamina cost      x (1 - eta)
+      hop (vesicle) cost x (1 - eta)
+      hold needed to kill  RELEASE_TIME x (1 - eta / 2)   (game/bound.ts, 3.0 s)
+
+Optimism (global; from the reserve):
+
+      omega = tanh(R / R0),    R0 = 40
+
+      stamina regen     STAMINA_REGEN x (1 + omega)       (game/wave.ts, 21/s)
+      hunters drift colour toward warm when omega is high (feel only)
+
+Keeping the playthrough running (the continue):
+
+      When the run would end, if R >= cost_k = R0 * phi^k (phi = golden ratio,
+      k = continues used so far):
+          R -= cost_k, k += 1, and the wave "remembers itself": you come back
+          on the same plane with your shells and proteins intact, stamina full,
+          hunters within 110 um thrown off (the cavitation shockwave).
+      Otherwise the run ends normally.
+
+      phi because five-fold symmetry is the game's symbol of life (the
+      icosahedron). The cost rises 40, 64.7, 104.7, 169.4, ... so continues
+      stay meaningful but never infinite.
+
+
+================================================================================
+ 6. FEEDBACK LOOPS AND STABILITY
+================================================================================
+Three positive loops:
+
+  L1  M -> fewer catastrophes -> longer tubes -> more coherence -> moments -> M
+  L2  M -> coupling K -> sync r -> CEMI amplitude N r -> M
+  L3  sync r -> ignition -> broadcast -> M everywhere -> K up -> r
+
+Why it cannot run away:
+  - f_c = f_c0 / (1 + k M) never goes below 0, and tubes are capped by rescue
+    statistics; C is limited by v_g * 13 * N_MT / Gamma_d.
+  - K is capped at K_max, and r <= 1, so CEMI amplitude <= N.
+  - w <= 1, and adaptation forces it back down after each ignition.
+  - Q <= 1. Every source is therefore bounded, so M <= tau_M (S_max + B_max)
+    (section 3).
+  - eta saturates below eta_max = 0.6; omega < 1.
+
+Loop gain check around L2 (small signal, near lock): if dS/dM * tau_M < 1 at
+the operating point, M settles; if > 1 it climbs until K hits K_max and then
+settles. Either way it stays bounded. Tuning goal: the climb should take about
+20–40 s of good play, so locking feels earned.
+
+The stabilising levers the player controls: variety (PCI), the edge of chaos
+(sigma), temperature (decoherence), and not getting hit.
+
+
+================================================================================
+ 7. NUMERICAL INTEGRATION (each frame, dt = 1/60 s)
+================================================================================
+  Order of updates per frame:
+    1. Habit symbol -> PCI, g_pci
+    2. Microtubules: random state switches (rates * dt), lengths, C, Lambda,
+       maybe a moment
+    3. Kuramoto phases (explicit Euler; fine at these frequencies)
+    4. c(sigma)
+    5. Workspace w and adaptation a (explicit Euler; tau_w = 0.3 s >> dt)
+    6. DIT burst
+    7. FEP update (whenever an observation arrives, every 0.5 s)
+    8. Self-model
+    9. Phi' (every 0.5 s; one small eigenproblem, N = number of shells)
+   10. Sources -> M step:  M += dt * (D Lap(M) - M / tau_M + S + B)
+   11. Read M_p; eta, R, omega; continue check
+
+  Stability of the explicit diffusion step on a grid of spacing dx:
+      D * dt / dx^2 <= 1/4    (2D)
+  Here 0.8 * (1/60) / 1 = 0.013. Very safe.
+
+  Cost: grid 3 planes x 24 x 18 = 1296 cells, a 5-point stencil: well under
+  0.1 ms per frame. Phi' at N <= 30 shells is a 30x30 eigenproblem twice a
+  second. Use a few power iterations on the shifted Laplacian instead of a full
+  solver in TypeScript.
+
+  Determinism: all randomness must come from run.rand() (the seeded RNG) so a
+  save restored mid-run continues identically (the sequel test already checks
+  this for shots in flight).
+
+  Save: R, k (continues used), C, Lambda, tube lengths and states, shell phases,
+  w, a, mu, pi, F_avg, the last 96 habit symbols, and the M grid (or let M
+  restart at 0; it refills within ~tau_M). All plain numbers. Save schema
+  version bump 2 -> 3 with a migration that starts everything at 0.
+
+
+================================================================================
+ 8. REFERENCE TRAJECTORY: ONE SCRIPTED 180 s PLAYTHROUGH
+================================================================================
+Produced by Appendix A (seed 7). The script plays:
+
+     0–50 s   varied, critical play (sigma 1.0); shells built at 5, 25, 35, 45 s
+    50–80 s   spamming FIRE (one symbol only, sigma 0.6), gripping hard
+    80–110 s  water heats 25 -> 49 C; hunters arrive faster from 80 s;
+              dive between planes at 90 s; DEATH at 95 s
+   110–140 s  wild chain reactions (sigma 1.4), water cools; icosahedral
+              shells at 115 and 125 s; dive to plane 1 at 130 s
+   140 s +    settled play (sigma 1.05); DEATHS scheduled at 150 and 172 s
+
+Columns:
+  Lmt  mean tube length (rings)      C    coherent tubulins
+  OR#  moments so far                N    shells
+  r    sync order parameter          K    coupling
+  sig  branching ratio               c(s) criticality gain
+  w    workspace activity            ign  ignitions so far
+  Phi  Phi' proxy                    PCI  play complexity
+  F    free energy (avg)             Mp   M at the player
+  Mbar mean M over all planes        eta  efficiency
+  R    reserve                       omega optimism       cont  continues used
+
+     t    Lmt      C    OR#      N      r      K    sig   c(s)      w    ign    Phi    PCI      F     Mp   Mbar    eta      R  omega   cont
+  0.00  13.49   1.04      0      0   0.00   0.20   1.00   1.00   0.00      0   0.00   0.50   0.95   0.00   0.00   0.00   0.00   0.00      0
+ 10.00  18.52 145.97      2      1   1.00   1.08   1.00   1.00   0.86      1   0.00   1.00   0.95   0.48   0.01   0.22   5.70   0.14      0
+ 20.00  16.95  55.44      5      1   1.00   1.11   1.00   1.00   0.02      2   0.00   1.00   0.66   1.45   0.02   0.39  13.71   0.33      0
+ 30.00  18.49 175.91      7      2   0.99   1.73   1.00   1.00   0.02      3   1.14   0.98   1.92   0.53   0.02   0.24  20.44   0.47      0
+ 40.00  19.67 107.46     10      3   0.99   1.98   1.00   1.00   0.97      5   0.45   1.00   0.83   1.00   0.03   0.33  29.25   0.62      0
+ 50.00  25.67  45.95     13      4   0.99   1.84   1.00   1.00   0.90      6   0.52   1.00   1.00   2.28   0.04   0.44  38.23   0.74      0
+ 60.00  25.02 158.14     15      4   0.91   0.64   0.60   0.12   0.23      7   0.52   0.69   0.82   0.36   0.02   0.19  44.65   0.81      0
+ 70.00  29.52  96.85     18      4   0.87   0.59   0.60   0.12   0.01      8   0.57   0.27   1.89   0.75   0.02   0.29  51.57   0.86      0
+ 80.00  31.71  16.26     21      4   0.67   0.41   0.60   0.12   0.11      8   0.57   0.05   2.71   4.91   0.02   0.52  51.05   0.86      0
+ 90.00  33.85 135.78     23      4   0.90   1.11   0.90   0.92   0.03      8   0.57   0.42   4.50   0.50   0.02   0.23  52.85   0.87      0
+ 95.00  35.10  95.45     24      4   0.97   1.23   0.90   0.92   0.97      9   0.57   0.58   4.48   0.56   0.02   0.25  14.68   0.88      1
+100.00  37.63 123.40     25      4   0.98   1.37   0.90   0.92   0.01      9   0.30   0.72   4.38   0.48   0.02   0.22  17.42   0.41      1
+110.00  34.95  90.45     27      4   0.98   1.25   0.90   0.92   0.02     10   0.30   0.85   2.14   0.33   0.02   0.18  21.82   0.50      1
+120.00  33.49 106.19     29      5   0.87   0.78   1.40   0.40   0.02     10   0.50   0.93   5.85   0.33   0.01   0.17  25.17   0.56      1
+130.00  37.69   1.04     32      6   0.86   0.80   1.40   0.40   0.01     11   0.70   0.96   3.02   9.90   0.03   0.56  29.82   0.63      1
+140.00  41.64  93.51     34      6   0.82   0.78   1.05   0.98   0.01     12   0.55   0.96   5.21   0.63   0.02   0.26  35.65   0.71      1
+150.00  37.03 163.73     36      6   0.96   1.43   1.05   0.98   0.02     13   0.55   1.00   8.35   0.34   0.03   0.18  41.05   0.77      1
+
+  death at t=95s:  cost 40.0 -> continued   (R 54.7 -> 14.7)
+  death at t=150s: cost 64.7 -> RUN ENDS    (R was 41.1)
+
+(Values in single rows are snapshots; C, w and Mp jump around frame to frame
+because moments and ignitions are discrete events.)
+
+
+================================================================================
+ 9. WHAT THE TRAJECTORY TAUGHT US (tuning notes)
+================================================================================
+ 1. SYNC IS EARNED, THEN LOST. K climbs from 0.2 to ~2 by 40 s as M builds at
+    the shells, and r locks at 0.99. During the spam phase Q collapses
+    (c(sigma) 0.12, PCI 0.05), M at the shells drains, K falls to 0.41 and r
+    slips to 0.67. The loop works in both directions. This is the intended
+    feel: good play is self-reinforcing, grinding unwinds it.
+ 2. SPAM IS PUNISHED WITHIN ~20 s. PCI falls 1.00 -> 0.69 -> 0.27 -> 0.05 over
+    the 30 s of mashing (window of 96 symbols = 24 s). Good anti-grind lever;
+    may need a gentler slope on touch, where players have fewer distinct
+    actions.
+ 3. HEAT FIGHTS THE MICROTUBULES, BUT ONLY A LITTLE. At 49 C, Gamma_d is
+    ~11x higher, yet moments kept coming (OR# 21 -> 29 from 80 to 120 s)
+    because 8 growing tubes refill C fast. If heat should matter more, raise
+    Gamma_0 or scale the exponent.
+ 4. THE MOMENTS DOMINATE M AT THE PLAYER. Mp spikes (4.91 at 80 s, 9.90 at
+    130 s) are OR pulses landing. eta saturation (0.6 cap) keeps that from
+    being broken, but the field feels "pulsed", not steady. Decide: is the wave
+    meant to feel steady or heartbeat-like? (Heartbeat fits a sound wave.)
+ 5. THE GOLDEN COST BITES FAST. One continue was affordable at 95 s; the
+    second (64.7) was not at 150 s with R 41. With rho = 0.5 a full run earns
+    ~1 continue per ~80 s of good play. If the owner wants the playthrough to
+    "keep running" more, raise rho or tau_R, or reset k each new world.
+ 6. IGNITION RATE ~1 per 12 s, mostly when sync is high or right after a
+    moment. Good readable rhythm. Broadcast contributes little M (Mbar stays
+    0.01–0.04); its value is the cross-plane EVENT, so make it big visually.
+ 7. FREE ENERGY rose from ~1 to 4–8 after hunters arrived faster at 80 s and
+    stayed high, so q_fep stayed low. The belief update is too slow; raise
+    kappa or show the wave "learning" so the player sees surprise resolve.
+
+
+================================================================================
+ 10. MAPPING ONTO THE EXISTING CODE AND THE LADDER
+================================================================================
+  Rung       | New generator unlocked
+  -----------+---------------------------------------------------------------
+  GEOMETRY   | M field exists; self-model (4.10) and PCI (4.7) run from the start
+  CRYSTAL    | criticality (4.6): chain reactions become measurable
+  PROTEIN    | microtubules + Orch-OR (4.1): your first tubes; moments begin
+  FOLD       | DIT (4.5) + recurrent echo (4.4)
+  SHELL      | Kuramoto sync (4.2) + CEMI (4.11): shells sing together; Phi' (4.8)
+  LIFE       | workspace ignition and broadcast (4.3); Posner reserve (4.12)
+             | and the continue
+
+  Hooks into current files (read-only notes, not edits):
+    game/wave.ts     STAMINA_MAX 100, STAMINA_REGEN 21   -> eta, omega
+    game/bound.ts    RELEASE_TIME 3.0                    -> eta/2 shortens hold
+    game/thermal.ts  water temperature                   -> Gamma_d
+    game/vesicle.ts  run.layer = -1 during transit       -> g_couple = 0,
+                                                            total decoherence
+    game/protein.ts  shells (T, O, I) and their firing   -> Kuramoto oscillators
+    game/run.ts      run.habits, run.rand()              -> PCI stream, RNG
+    game/save.ts     schema 2                            -> 3 with new fields
+    app/water.ts     ripples, wavefronts                 -> draw M as a glow in
+                                                            the caustic layer
+    Body evolution (slice 4) can read the same quantities: a body grown in a
+    high-sync, high-PCI run looks different from one grown by grinding.
+
+  Suggested new modules:  src/mem0ry.ts (pure maths: field step, Kuramoto,
+  LZ76, Fiedler, free energy; unit-tested like src/platonic.ts) and
+  game/mem0ry.ts (wiring to the run).
+
+
+================================================================================
+ 11. PARAMETER TABLE (values used in section 8)
+================================================================================
+  Field        D 0.8 cells^2/s   tau_M 6 s   grid 3 x 24 x 18
+  Tubes        N_MT 8   v_g 0.6 rings/s   v_s 6 rings/s   f_c0 0.02/s
+               f_r 0.05/s   k_stab 0.5   13 tubulins per ring
+               -> <L> = v_g v_s / (v_s f_c - v_g f_r) = 40 rings at M = 0
+  Orch-OR      H = hbar/eps_g 400 tubulin*s   Gamma_0 0.05/s at 25 C
+               e-fold per 10 C   Gamma_transit 8/s   pulse a_or 0.004 * C * 15
+  Kuramoto     omega0 2 pi rad/s   pitch T -8%, O 0, I +6%   K0 0.2
+               k_K 2.5   K_max 2.5
+  Workspace    tau_w 0.3 s   beta 8   J 1.1   theta 1.0   g_a 0.8   tau_a 3 s
+  Criticality  s 0.25
+  PCI          window 96 symbols (one per 0.25 s)   cutoff 0.31   width 0.05
+  FEP          obs every 0.5 s   kappa 0.15   precision rate 0.1   F avg 0.1
+  Self-model   tau_s 0.4 s   error avg 2 s   e0 0.2
+  Sources      a_cemi 0.35 * 6   a_dit 1.2   a_gnw 0.004
+  Spending     eta_max 0.6   M_half 0.8   rho 0.5   tau_R 600 s   R0 40
+               continue cost 40 * phi^k
+
+
+================================================================================
+ 12. SOURCES
+================================================================================
+  Albantakis L. et al. (2023) Integrated information theory (IIT) 4.0.
+      PLoS Comput. Biol.
+  Aru J., Suzuki M., Larkum M. (2020) Cellular mechanisms of conscious
+      processing. Trends Cogn. Sci.
+  Babcock N. S. et al. (2024) Ultraviolet superradiance from mega-networks of
+      tryptophan in biological architectures. J. Phys. Chem. B.
+  Beggs J. M., Plenz D. (2003) Neuronal avalanches in neocortical circuits.
+      J. Neurosci.
+  Butlin P., Long R. et al. (2023) Consciousness in artificial intelligence:
+      insights from the science of consciousness. arXiv.
+  Casali A. G. et al. (2013) A theoretically based index of consciousness
+      independent of sensory processing and behavior. Sci. Transl. Med.
+  Casarotto S. et al. (2016) Stratification of unresponsive patients by an
+      independently validated index of brain complexity. Ann. Neurol.
+  Cogitate Consortium (2025) Adversarial testing of global neuronal workspace
+      and integrated information theories of consciousness. Nature.
+  Dehaene S., Changeux J.-P. (2011) Experimental and theoretical approaches to
+      conscious processing. Neuron.
+  Dogterom M., Leibler S. (1993) Physical aspects of the growth and regulation
+      of microtubule structures. Phys. Rev. Lett.
+  Donadi S. et al. (2021) Underground test of gravity-related wave function
+      collapse. Nature Physics.
+  Fisher M. P. A. (2015) Quantum cognition: the possibility of processing with
+      nuclear spins in the brain. Ann. Phys.
+  Friston K. (2010) The free-energy principle: a unified brain theory?
+      Nat. Rev. Neurosci.
+  Graziano M. S. A. (2013) Consciousness and the Social Brain.
+  Hagan S., Hameroff S., Tuszynski J. (2002) Quantum computation in brain
+      microtubules: decoherence and biological feasibility. Phys. Rev. E.
+  Hameroff S., Penrose R. (2014) Consciousness in the universe: a review of the
+      'Orch OR' theory. Phys. Life Rev.
+  Kinouchi O., Copelli M. (2006) Optimal dynamical range of excitable networks
+      at criticality. Nature Physics.
+  Kuramoto Y. (1975) Self-entrainment of a population of coupled non-linear
+      oscillators.
+  Lamme V. A. F. (2006) Towards a true neural stance on consciousness.
+      Trends Cogn. Sci.
+  Lau H. (2022) In Consciousness We Trust.
+  Lempel A., Ziv J. (1976) On the complexity of finite sequences. IEEE Trans.
+      Inf. Theory.
+  Li N. et al. (2018) Nuclear spin attenuates the anesthetic potency of xenon
+      isotopes in mice. Anesthesiology.
+  McFadden J. (2020) Integrating information in the brain's EM field: the cemi
+      field theory of consciousness. Neurosci. Conscious.
+  Mitchison T., Kirschner M. (1984) Dynamic instability of microtubule growth.
+      Nature.
+  Seth A. (2021) Being You.
+  Suzuki M., Larkum M. E. (2020) General anesthesia decouples cortical
+      pyramidal neurons. Cell.
+  Tegmark M. (2000) Importance of quantum decoherence in brain processes.
+      Phys. Rev. E.
+  Wiest M. C. et al. (2024) Microtubule-stabilizer epothilone B delays
+      anesthetic-induced unconsciousness in rats. eNeuro.
+  (The 2023 "IIT as pseudoscience" letter was posted on PsyArXiv by
+   Fleming S. M. et al., with >100 signatories.)
+
+  Citations are from memory, not re-checked against the papers today. Check
+  titles and years before quoting any of them in store text or credits.
+
+
+================================================================================
+ APPENDIX A. THE SIMULATION SCRIPT
+ Run:  python3 mem0ry_sim.py      (needs numpy; prints the table in section 8)
+================================================================================
+"""MeM0_ rY reference simulation: one scripted 180 s playthrough.
+
+Every theory generator is a small dynamical system; together they feed one
+screened-diffusion field M(x,y,t) per plane. Prints sampled trajectories.
+Deterministic (seed 7). Game units, dt = 1/60 s.
+"""
+import math
+import numpy as np
+
+rng = np.random.default_rng(7)
+DT = 1 / 60
+T_END = 180.0
+PHI_GOLD = (1 + 5 ** 0.5) / 2
+
+def S(x):  # logistic
+    return 1 / (1 + math.exp(-x))
+
+# ---------------- the field ----------------
+PLANES, NX, NY = 3, 24, 18
+D_M, TAU_M = 0.8, 6.0                    # diffusion (cells^2/s), lifetime (s)
+M = np.zeros((PLANES, NY, NX))
+def lap(a):
+    p = np.pad(a, ((0, 0), (1, 1), (1, 1)), mode="edge")   # no-flux walls
+    return p[:, :-2, 1:-1] + p[:, 2:, 1:-1] + p[:, 1:-1, :-2] + p[:, 1:-1, 2:] - 4 * a
+
+# ---------------- 1. microtubules + Orch-OR ----------------
+N_MT = 8
+v_g, v_s = 0.6, 6.0                      # rings/s
+f_c0, f_r = 0.02, 0.05                   # catastrophe, rescue (1/s)
+L = rng.uniform(5, 20, N_MT)
+growing = np.ones(N_MT, bool)
+C = 0.0                                  # coherent tubulin count
+Lam = 0.0                                # accumulated E_G * t / hbar
+HBAR_OVER_EPS = 400.0                    # tubulin*s  ->  tau_OR = 400 / C
+GAMMA_0 = 0.05                           # decoherence at 25 C (1/s)
+or_events, or_pulse = 0, 0.0
+
+# ---------------- 2. Kuramoto (shells sing) ----------------
+shells = []                              # (plane, x, y, omega, theta)
+K0, K_MAX = 0.2, 2.5
+OMEGA0, GAMMA_K = 2 * math.pi * 1.0, 0.3
+
+# ---------------- 3. GNW ignition ----------------
+w = 0.0
+TAU_W, BETA, J, THETA = 0.3, 8.0, 1.1, 1.0
+adapt, TAU_A, G_A, ignitions, was_lit = 0.0, 3.0, 0.8, 0, False
+
+# ---------------- 4. FEP (hunter arrivals) ----------------
+mu, prec, F_bar = 1.0, 1.0, 1.0
+# ---------------- 5. attention schema ----------------
+att, schema, e_self = 0.0, 0.0, 0.0
+# ---------------- 6. reserve (Posner store) ----------------
+R, TAU_R, RHO, R0 = 0.0, 600.0, 0.5, 40.0
+over = False
+continues, deaths = 0, []
+
+events = []                              # habit symbol stream for PCI
+def lz76(s):
+    """Lempel-Ziv (1976) phrase count, Kaspar-Schuster algorithm."""
+    n = len(s)
+    if n < 2: return n
+    i, k, l, c, kmax = 0, 1, 1, 1, 1
+    while True:
+        if s[i + k - 1] == s[l + k - 1]:
+            k += 1
+            if l + k > n: c += 1; break
+        else:
+            kmax = max(k, kmax); i += 1
+            if i == l:
+                c += 1; l += kmax
+                if l + 1 > n: break
+                i, k, kmax = 0, 1, 1
+            else: k = 1
+    return c
+def pci(s, alphabet=6):
+    n = len(s)
+    if n < 16: return 0.5
+    return lz76(s) * math.log(n, alphabet) / n
+
+def phi_proxy():
+    """Fiedler value of the normalized Laplacian of the shell graph,
+    times normalized phase entropy. 0 if any cut is free."""
+    n = len(shells)
+    if n < 2: return 0.0
+    P = np.array([[s[1], s[2], s[0] * 6.0] for s in shells])
+    d = np.linalg.norm(P[:, None] - P[None], axis=2)
+    A = ((d < 9.0) & (d > 0)).astype(float)
+    deg = A.sum(1)
+    if (deg == 0).any(): return 0.0
+    Dm = np.diag(deg ** -0.5)
+    Lap = np.eye(n) - Dm @ A @ Dm
+    lam2 = np.sort(np.linalg.eigvalsh(Lap))[1]
+    ph = np.array([s[4] % (2 * math.pi) for s in shells])
+    h, _ = np.histogram(ph, bins=6, range=(0, 2 * math.pi))
+    p = h[h > 0] / n
+    H = -(p * np.log(p)).sum() / math.log(6)
+    return float(lam2 * (0.3 + 0.7 * H))
+
+# ---------------- the scripted playthrough ----------------
+BUILD = {5: (0, 6, 9, "T"), 25: (0, 12, 8, "O"), 35: (0, 14, 12, "T"),
+         45: (1, 10, 6, "O"), 115: (0, 9, 11, "I"), 125: (1, 13, 10, "I")}
+SHELL_W = {"T": -0.08, "O": 0.0, "I": 0.06}
+DEATHS = [95.0, 150.0, 172.0]
+player = [0, 10.0, 9.0]
+def style(t):
+    if t < 50:   return dict(sigma=1.0, vocab=6, temp=25, grip=0.6)
+    if t < 80:   return dict(sigma=0.6, vocab=1, temp=25, grip=0.9)  # spamming fire
+    if t < 110:  return dict(sigma=0.9, vocab=5, temp=25 + (t - 80) * 0.8, grip=0.5)
+    if t < 140:  return dict(sigma=1.4, vocab=6, temp=49 - (t - 110) * 0.6, grip=0.7)
+    return dict(sigma=1.05, vocab=6, temp=31, grip=0.6)
+
+rows, t, step, Phi = [], 0.0, 0, 0.0
+built = set()
+while t < T_END - 1e-9:
+    st = style(t)
+    transit = 90.0 <= t < 90.5 or 130.0 <= t < 130.5
+    for tb, (pl, x, y, kind) in BUILD.items():
+        if t >= tb and tb not in built:
+            built.add(tb)
+            om = OMEGA0 * (1 + SHELL_W[kind]) + GAMMA_K * math.tan(math.pi * (rng.random() - 0.5)) * 0.2
+            shells.append([pl, x, y, om, rng.uniform(0, 2 * math.pi)])
+    if t >= 130.5: player[0] = 1
+
+    # habit stream: one symbol every 0.25 s
+    if step % 15 == 0:
+        events.append(int(rng.integers(0, st["vocab"])))
+        events = events[-96:]
+    PCI = min(1.0, pci(events))
+    g_pci = S((PCI - 0.31) / 0.05)
+
+    # 1. dynamic instability (Dogterom-Leibler), stabilizer = low catastrophe when M is high
+    Mp = M[player[0], int(player[2]), int(player[1])]
+    f_c = f_c0 / (1 + 0.5 * Mp)
+    flip_c = growing & (rng.random(N_MT) < f_c * DT)
+    flip_r = ~growing & (rng.random(N_MT) < f_r * DT)
+    growing = (growing & ~flip_c) | flip_r
+    L = np.maximum(0.0, L + np.where(growing, v_g, -v_s) * DT)
+    growing |= L == 0
+    gamma_d = GAMMA_0 * math.exp((st["temp"] - 25) / 10) + (8.0 if transit else 0.0)
+    C += (13 * v_g * growing.sum() - gamma_d * C) * DT
+    Lam += C * DT / HBAR_OVER_EPS
+    if Lam >= 1.0:                       # objective reduction: a moment
+        or_events += 1
+        or_pulse = 0.004 * C
+        M[player[0], int(player[2]), int(player[1])] += or_pulse * 15
+        C, Lam = 0.0, 0.0
+
+    # 2. Kuramoto
+    n = len(shells)
+    if n:
+        th = np.array([s[4] for s in shells])
+        z = np.exp(1j * th).mean()
+        r, psi = abs(z), np.angle(z)
+        Ms = np.mean([M[s[0], int(s[2]), int(s[1])] for s in shells])
+        K = min(K_MAX, K0 + 2.5 * Ms)
+        for s in shells:
+            s[4] += (s[3] + K * r * math.sin(psi - s[4])) * DT
+    else:
+        r, K = 0.0, K0
+
+    # 3. criticality gain
+    c_sig = math.exp(-math.log(st["sigma"]) ** 2 / (2 * 0.25 ** 2))
+
+    # 4. GNW: input = synchrony + recent OR moment
+    or_pulse *= math.exp(-DT / 1.0)
+    I_in = 0.6 * r + 0.5 * min(1.0, or_pulse)
+    w += (-w + S(BETA * (J * w + I_in - THETA - G_A * adapt))) / TAU_W * DT
+    adapt += (w - adapt) / TAU_A * DT
+    ignited = w > 0.5
+    if ignited and not was_lit: ignitions += 1
+    was_lit = ignited
+
+    # 5. DIT: apical (intent) x basal (world), decoupled in transit
+    g_couple = 0.0 if transit else 1.0
+    basal = 0.5 + 0.4 * math.sin(t * 0.7)
+    burst = g_couple * S(10 * (st["grip"] - 0.5)) * S(10 * (basal - 0.5))
+
+    # 6. FEP: predict hunter arrivals
+    lam_true = 1.0 + 0.8 * (t > 80) + 0.4 * math.sin(t / 9)
+    obs = rng.poisson(lam_true * 0.5) / 0.5 if step % 30 == 0 else None
+    if obs is not None:
+        eps = obs - mu
+        mu += 0.15 * prec * eps / (1 + prec)
+        prec += 0.1 * (1 / max(0.05, eps * eps) - prec)
+        prec = min(max(prec, 0.05), 20)
+        F = 0.5 * prec * eps * eps - 0.5 * math.log(prec)
+        F_bar += 0.1 * (F - F_bar)
+    q_fep = 1 / (1 + math.exp(F_bar - 0.5))
+
+    # 7. attention schema (AST): schema lags where the grip really is
+    if step % 120 == 0: att = rng.uniform(-1, 1)
+    schema += (att - schema) * DT / 0.4
+    e_self += (abs(att - schema) - e_self) * DT / 2.0
+    q_self = 1 / (1 + e_self / 0.2)
+
+    if step % 30 == 0: Phi = phi_proxy()
+
+    # ---- sources into M ----
+    Q = c_sig * g_pci * (0.5 + 0.5 * min(1, Phi * 2)) * (0.5 + 0.5 * q_fep) * (0.5 + 0.5 * q_self)
+    src = np.zeros_like(M)
+    if n:
+        amp = n * r                      # CEMI: coherent sum |sum e^{i theta}|
+        for s in shells:
+            src[s[0], int(s[2]), int(s[1])] += 0.35 * amp / n * Q * 6
+    src[player[0], int(player[2]), int(player[1])] += 1.2 * burst * Q
+    if ignited:                          # GNW broadcast: every plane at once
+        src += 0.004 * w * Q
+    M += (D_M * lap(M) - M / TAU_M + src) * DT
+
+    # ---- what the player gets ----
+    Mp = M[player[0], int(player[2]), int(player[1])]
+    eta = 0.6 * Mp / (Mp + 0.8)
+    R += (RHO * Mp * g_pci - R / TAU_R) * DT
+    omega = math.tanh(R / R0)
+
+    for td in DEATHS:
+        if abs(t - td) < DT / 2:
+            cost = R0 * PHI_GOLD ** continues
+            if R >= cost:
+                R -= cost; continues += 1; deaths.append((td, "continued", cost))
+            else:
+                deaths.append((td, "RUN ENDS", cost)); over = True
+    if step % 600 == 0 or any(abs(t - d) < DT / 2 for d in DEATHS):
+        rows.append((t, L.mean(), C, or_events, n, r, K, st["sigma"], c_sig, w,
+                     ignitions, Phi, PCI, F_bar, Mp, M.mean(), eta, R, omega, continues))
+    t += DT; step += 1
+    if over: break
+
+hdr = ("t", "Lmt", "C", "OR#", "N", "r", "K", "sig", "c(s)", "w", "ign",
+       "Phi", "PCI", "F", "Mp", "Mbar", "eta", "R", "omega", "cont")
+print(" ".join(f"{h:>6}" for h in hdr))
+for row in rows:
+    print(" ".join(f"{v:6.2f}" if isinstance(v, float) else f"{v:6d}" for v in row))
+print()
+for d in deaths: print(f"death at t={d[0]:.0f}s: cost {d[2]:.1f} -> {d[1]}")
