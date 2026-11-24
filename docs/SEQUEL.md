@@ -38,7 +38,7 @@ Each rung is something the existing maths already knows how to say:
 | 3 | Super structures: crystals stacked through planes: pillars, waveguides, walls that sound can't pass (`game/super.ts`) | **Built** (2026-11-19) |
 | 4a | **Forms from play:** your body is drawn as the form your strongest habit grew (lancer, diver, mason, phantom), tier 1 at its pace and tier 2 at three times. Looks only | **Built** (2026-11-14) |
 | 4b | **Forms carry perks:** lancer shots fly faster and pin longer; diver vesicles cost less and land wider; mason buildings are stronger; phantom leaks less and tunes faster in the matter | **Built** (2026-11-14) |
-| — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
+| — | Retune on touch and gamepad: hold RETUNE −/+ for 0.4 s on glass; RT + D-pad on a standard pad | **Built** (2026-11-24) |
 | — | Tune pace on a real phone (Pixel): shot speed, fire rate, vesicle cost, motif budget | Open |
 
 ## Slice 1, as built
