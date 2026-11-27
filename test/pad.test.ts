@@ -25,7 +25,7 @@ Object.defineProperty(globalThis, "navigator", {
   configurable: true,
 });
 
-const { GLYPH, Pad } = await import("../app/pad.js");
+const { GLYPH, Pad, TOUCH_RETUNE_HOLD } = await import("../app/pad.js");
 
 function pad(axes: [number, number] = [0, 0], mapping = "standard"): FakePad {
   return {
@@ -33,7 +33,7 @@ function pad(axes: [number, number] = [0, 0], mapping = "standard"): FakePad {
     buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
   };
 }
-const A = 0, B = 1, X = 2, Y = 3, LB = 4, RT = 7;
+const A = 0, B = 1, X = 2, Y = 3, LB = 4, RT = 7, UP = 12, DOWN = 13;
 function press(p: FakePad, i: number, on = true): void {
   p.buttons[i] = { pressed: on, value: on ? 1 : 0 };
 }
@@ -78,6 +78,52 @@ test("the trigger grips and the face button bursts, once per press", () => {
   p.read();
   press(gp, A);
   assert.ok(p.read().dash, "released, observed, and pressed again is a second burst");
+});
+
+test("RT plus d-pad retunes while plain d-pad still changes plane", () => {
+  const p = new Pad();
+  const gp = pad();
+  pads = [gp];
+  p.read();
+
+  press(gp, UP);
+  let it = p.read();
+  assert.equal(it.rise, 1);
+  assert.equal(it.depth, 0);
+  press(gp, UP, false);
+  p.read();
+
+  press(gp, RT);
+  press(gp, UP);
+  it = p.read();
+  assert.equal(it.depth, 1, "RT + up drives one more plane");
+  assert.equal(it.rise, 0, "the chord does not also move the player");
+  assert.equal(it.grip, true, "RT keeps its existing held-grip binding");
+  press(gp, UP, false);
+  p.read();
+  press(gp, DOWN);
+  assert.equal(p.read().depth, -1, "RT + down drives one fewer plane");
+});
+
+test("touch retune must be held for 0.4 seconds and fires once", () => {
+  let now = 0;
+  const p = new Pad(() => now);
+  pads = [];
+  p.press("TouchRetuneUp");
+  assert.equal(p.read().depth, 0, "touching it is not enough");
+  now = TOUCH_RETUNE_HOLD - 1;
+  assert.equal(p.read().depth, 0, "releasing just before the guard would do nothing");
+  now = TOUCH_RETUNE_HOLD;
+  assert.equal(p.read().depth, 1, "the held control confirms at 0.4 seconds");
+  now += TOUCH_RETUNE_HOLD;
+  assert.equal(p.read().depth, 0, "continuing to hold does not repeat");
+  p.release("TouchRetuneUp");
+  p.read();
+
+  p.press("TouchRetuneDown");
+  p.read();
+  now += TOUCH_RETUNE_HOLD;
+  assert.equal(p.read().depth, -1, "the minus control has the same guard");
 });
 
 test("place, crown and the rack are one-shots", () => {
@@ -176,6 +222,7 @@ test("the prompts follow the hardware that is actually plugged in", () => {
   p.read();
   assert.ok(p.connected);
   assert.equal(GLYPH.pad.dash, "A");
+  assert.equal(GLYPH.pad.depth, "RT + D-PAD");
   assert.equal(GLYPH.keys.dash, "R-CLICK");
 });
 

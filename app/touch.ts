@@ -54,6 +54,11 @@ const MENU_RIGHT: readonly Spec[] = [
   { label: "FORGE", code: "KeyV", cls: "forge", hint: "Crystal forge (expeditions)" },
   { label: "II", code: "Escape", cls: "pause", hint: "Stop" },
 ];
+/** Whole-channel retune is deliberately separate from RISE / SINK. */
+const RETUNE: readonly Spec[] = [
+  { label: "RETUNE −", code: "TouchRetuneDown", cls: "retuneb", hint: "Hold to drive one fewer plane" },
+  { label: "RETUNE +", code: "TouchRetuneUp", cls: "retuneb", hint: "Hold to drive one more plane" },
+];
 
 /** How far the thumb travels for full deflection, CSS px. */
 const REACH = 58;
@@ -106,6 +111,9 @@ const STYLE = `
     body { gap:4px !important; padding:4px !important; }
     body.playing header { display:none; }
   }
+  #touch .retune { position:absolute; left:50%; top:8px; transform:translateX(-50%); display:flex; gap:6px; }
+  #touch .retune button { position:static; width:calc(var(--b) * 1.15); height:calc(var(--b) * 0.62);
+    border-radius:8px; font-size:clamp(8px,1.8vw,10px); border-color:rgba(255,201,74,0.65); }
 `;
 
 function make(parent: HTMLElement, s: Spec, pad: Pad): HTMLButtonElement {
@@ -249,6 +257,10 @@ export function mountTouch(pad: Pad, force = false): void {
     for (const s of specs) make(menu, s, pad);
     root.appendChild(menu);
   }
+  const retune = document.createElement("div");
+  retune.className = "retune";
+  for (const s of RETUNE) make(retune, s, pad);
+  root.appendChild(retune);
   const trim = document.createElement("div");
   trim.className = "trim";
   trim.hidden = true;
