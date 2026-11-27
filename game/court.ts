@@ -103,6 +103,37 @@ export const SKIP_SPEED = 7;
 /** Share of damage a bracing warden takes. */
 export const WARDEN_BRACE = 0.45;
 
+// DUELIST: THE PARRY. Every GUARD_EVERY seconds it raises a guard (GUARD_WARN
+// to rise, shown as an arc forming on your side of it), and for GUARD_TIME
+// any shot that reaches it is thrown straight back at you as one of its own
+// arms. Shots while the guard is down land as always: time them.
+
+/** Seconds between a duelist's guards. */
+export const GUARD_EVERY = 4.6;
+/** Seconds the guard takes to rise (it does not parry yet). */
+export const GUARD_WARN = 0.45;
+/** Seconds the guard is up and parrying. */
+export const GUARD_TIME = 1.3;
+/** A parried shot goes back this many times as fast as a volley arm. */
+export const PARRY_SPEED = 1.35;
+
+/** Step a duelist's guard. Returns true on the frame it starts to rise. */
+export function stepGuard(k: Sovereign, dt: number): boolean {
+  if (k.temper !== "duelist") return false;
+  const g = k.guard ??= { cool: GUARD_EVERY, warn: 0, up: 0 };
+  if (g.up > 0) { g.up = Math.max(0, g.up - dt); if (g.up === 0) g.cool = GUARD_EVERY; return false; }
+  if (g.warn > 0) { g.warn = Math.max(0, g.warn - dt); if (g.warn === 0) g.up = GUARD_TIME; return false; }
+  g.cool -= dt;
+  if (g.cool > 0) return false;
+  g.warn = GUARD_WARN;
+  return true;
+}
+
+/** Is this king's guard up and parrying right now? */
+export function parrying(k: Sovereign): boolean {
+  return k.temper === "duelist" && (k.guard?.up ?? 0) > 0;
+}
+
 export type SkipPhase = "warn" | "skip" | null;
 
 /**

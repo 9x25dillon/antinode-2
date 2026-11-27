@@ -1,8 +1,55 @@
 ================================================================================
  MeM0_ rY  —  the field of efficiency and optimism
  Antinode II design reference: consciousness theories as game physics
- Written 2026-11-11. Reference only; nothing here is built yet.
+ Written 2026-11-11. Built 2026-11-27: src/mem0ry.ts (maths), game/mem0ry.ts
+ (wiring), test/mem0ry.test.ts. Section 0 lists where the build differs.
 ================================================================================
+
+================================================================================
+ 0. AS BUILT (2026-11-27): WHAT CHANGED FROM THE DESIGN BELOW
+================================================================================
+Sections 1-12 are the design as written. Measuring it in real play (the repo's
+own test bot, 3 seeds x 5 min) found the field never built up, so these were
+changed. Where this section and the rest disagree, this section is the game.
+
+  Grid           42 x 30 cells per plane over the whole channel (100 um cells),
+                 not 24 x 18.
+  Sources        x5-8 stronger, because diffusion to four neighbours makes the
+                 local loss ~4D, not 1/tau: shells 8, DIT 6, echo 3 per held
+                 body (cap 3). OR moments deposit 0.06 * C at your cell.
+  4.4 echo       NOW A REAL SOURCE. Every body your hand holds adds to the field
+                 at your cell. Holding is the first verb, so the field exists
+                 from the first minute, not only once you have shells.
+  4.6 sigma      Measured as consequences / causes over 10 s, with 2
+                 pseudo-counts pulling it toward 1: causes = shots thrown +
+                 cavitations + kills; consequences = shot hits + king hits +
+                 kills. Missing lowers it; piercing chains raise it past 1.
+                 Gain = 0.3 + 0.7 c(sigma): missing is punished, never fatal.
+  4.7 symbols    20 symbols: direction (still or 4 ways) x hand (open, grip,
+                 fire, burst/plane change). Gripping while you roam is varied;
+                 standing still on fire is spam. The window takes its busiest
+                 hand.
+  4.3 theta      0.7, not 1.0: with 1.0 the workspace could never ignite from
+                 sync alone (input 0.6). Half-synced (0.3) still never ignites.
+  Continues      First one costs 25, then x phi each (25, 40.5, 65.5, ...).
+                 Optimism still uses R0 = 40.
+  Unlocks        Echo, DIT, PCI, prediction and self-model from the start;
+                 microtubules at PROTEIN (rung 2); sync, CEMI and Phi' whenever
+                 two finished shells exist. The reserve and continues work from
+                 the start (not only at LIFE), since keeping the playthrough
+                 running was the point.
+  Hooks          Grip drain, burst and plane-change costs are rebated by eta;
+                 refills are boosted by omega; your own hold needs (1 - eta/2)
+                 of the time (pillars and walls unchanged). A continue restores
+                 full integrity and stamina, 2.7 s of invulnerability, and a
+                 cavitation shockwave.
+  Determinism    The field draws from its own seeded stream (run.mem0ry.seed),
+                 so run.rand is untouched and every older test plays the same.
+  Save           Version 6. Version-5 files migrate to an empty field.
+
+  Measured (bot, after tuning): efficiency 10-31% in good stretches, ~0 while
+  it farms one action; optimism ~0.3; reserve 12-15 after 5 minutes. A human
+  who varies their play should do better than the bot; tune on a phone.
 
 WHAT THIS IS
 ------------

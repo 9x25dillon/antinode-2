@@ -127,6 +127,8 @@ export interface Sovereign {
   tempo?: number;
   /** Skirmisher's skip (court.ts): seconds to the next, the tell, the lunge. */
   skip?: { cool: number; warn: number; dash: number; vx: number; vy: number; side: number };
+  /** Duelist's parry (court.ts): seconds to the next, the rise, the guard. */
+  guard?: { cool: number; warn: number; up: number };
 }
 
 /** Nothing has been fed yet. The throne is where it will wake. */
