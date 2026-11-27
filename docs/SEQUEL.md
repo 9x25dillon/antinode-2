@@ -38,6 +38,7 @@ Each rung is something the existing maths already knows how to say:
 | 3 | Super structures: crystals stacked through planes: pillars, waveguides, walls that sound can't pass (`game/super.ts`) | **Built** (2026-11-19) |
 | 4a | **Forms from play:** your body is drawn as the form your strongest habit grew (lancer, diver, mason, phantom), tier 1 at its pace and tier 2 at three times. Looks only | **Built** (2026-11-14) |
 | 4b | **Forms carry perks:** lancer shots fly faster and pin longer; diver vesicles cost less and land wider; mason buildings are stronger; phantom leaks less and tunes faster in the matter | **Built** (2026-11-14) |
+| 5 | **MeM0_ rY:** a field of efficiency and optimism fed by game versions of consciousness theories (microtubules and Orch-OR, synchrony, the global workspace, IIT, PCI and more). It rebates stamina, shortens holds, and banks a reserve that pays for continues (`game/mem0ry.ts`, design in `docs/MEM0RY_FIELD.txt`) | **Built** (2026-11-27) |
 | — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
 | — | Tune pace on a real phone (Pixel): shot speed, fire rate, vesicle cost, motif budget | Open |
 

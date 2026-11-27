@@ -37,9 +37,10 @@ import { beast } from "./beasts.js";
 import { rng } from "./wave.js";
 import { pointGroup } from "../src/pointgroups.js";
 import { COLS, CRYSTAL, OPEN, PORT, ROWS, SOLID, STRATA } from "./matter.js";
+import { NX, NY, newMem0ry } from "./mem0ry.js";
 
 export const SAVE_SCHEMA = "antinode2.save";
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** Refused, with the path that was refused and why. */
 export class SaveError extends Error {
@@ -285,6 +286,17 @@ const MIGRATIONS: Readonly<Record<number, (file: Record<string, unknown>) => Rec
     const run = object(file.run, "run");
     return { ...file, run: { ...run, court: [run.throne], seat: 0 } };
   },
+  // 5 -> 6, MeM0_ rY (mem0ry.ts): a run from before had no field, so it
+  // starts with an empty one, an empty reserve and no continues used. Its own
+  // random stream is seeded from the run's, so a migrated file is still
+  // deterministic.
+  5: (file) => {
+    const run = object(file.run, "run");
+    const world = object(run.world, "run.world");
+    const mode = typeof world.mode === "number" && world.mode >= 1 ? world.mode : 1;
+    const seed = typeof file.rng === "number" ? file.rng : 0;
+    return { ...file, run: { ...run, mem0ry: newMem0ry((seed ^ 0x6d656d30) >>> 0, mode) } };
+  },
 };
 
 function object(v: unknown, what: string): Record<string, unknown> {
@@ -355,6 +367,25 @@ function audit(o: Record<string, unknown>): void {
   for (const [i, id] of list(world.wildlife, "run.world.wildlife").entries()) {
     try { beast(String(id)); } catch { throw new SaveError(`run.world.wildlife[${i}]: no species ${JSON.stringify(id)}`); }
   }
+
+  // MeM0_ rY: the field is indexed by cell, so every plane must be the grid
+  // this build draws, and everything it spends must be a number.
+  const mem = object(o.mem0ry, "run.mem0ry");
+  if (typeof mem.seed !== "number" || !Number.isInteger(mem.seed) || mem.seed < 0 || mem.seed > 0xffffffff) {
+    throw new SaveError("run.mem0ry.seed is not a uint32");
+  }
+  for (const k of ["reserve", "continues", "eta", "omega", "here", "coherent", "action", "r", "K"] as const) {
+    finite(mem[k], `run.mem0ry.${k}`);
+  }
+  const memPlanes = list(mem.planes, "run.mem0ry.planes");
+  if (memPlanes.length < 1) throw new SaveError("run.mem0ry.planes has no plane");
+  for (const [p, raw] of memPlanes.entries()) {
+    const g = object(raw, `run.mem0ry.planes[${p}]`);
+    const v = list(g.v, `run.mem0ry.planes[${p}].v`);
+    if (g.nx !== NX || g.ny !== NY || v.length !== NX * NY) throw new SaveError(`run.mem0ry.planes[${p}] is the wrong size`);
+    for (const x of v) if (typeof x !== "number" || !Number.isFinite(x) || x < 0) throw new SaveError(`run.mem0ry.planes[${p}] holds a value that is not a field`);
+  }
+  for (const k of ["tubes", "shells", "symbols", "bins", "causes"] as const) list(mem[k], `run.mem0ry.${k}`);
 
   const you = object(o.you, "run.you");
   finite(you.x, "run.you.x");

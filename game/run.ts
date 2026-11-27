@@ -43,7 +43,7 @@ import {
   type Body, autonomous, bodiesOf, gaitDirection, reaches, snap, walkSpeed,
 } from "./body.js";
 import { MAX_MODE, planes, reseat, together } from "./depth.js";
-import { type Transit, carryBetween, landNow, rise, waterLayer } from "./vesicle.js";
+import { type Transit, carryBetween, cavitate, landNow, rise, waterLayer } from "./vesicle.js";
 import { type Shot, fling, flyShots } from "./fling.js";
 import { stratumWater } from "./strata.js";
 import { type Assembly, type Chain, carryAssemblies, proteinStep } from "./protein.js";
@@ -85,6 +85,7 @@ import {
   WAVEGUIDE_DRIFT, WALL_HOLD, WALL_SHOVE,
 } from "./super.js";
 import { towerScale, towerSpec, towerTick } from "./towers.js";
+import { type Mem0ry, holdScale, mem0ryStep, newMem0ry, rebate, remember } from "./mem0ry.js";
 
 // ── the space ───────────────────────────────────────────────────────────────
 
@@ -478,6 +479,15 @@ export type Ev =
   | { kind: "resonance"; text: string }
   | { kind: "quadrature"; what: "tap"; x: number; y: number }
   | { kind: "death" }
+  // ── Antinode II: MeM0_ rY (mem0ry.ts) ──
+  /** An objective reduction: the coherent tubulins collapsed into a moment. */
+  | { kind: "moment"; x: number; y: number; size: number }
+  /** The workspace ignited: the field is broadcast to every plane. */
+  | { kind: "ignite"; x: number; y: number }
+  /** Two or more shells fell into step. */
+  | { kind: "sync"; n: number }
+  /** The reserve paid for one more life. */
+  | { kind: "remembered"; x: number; y: number; cost: number; continues: number }
   /** Antinode II: a vesicle filled and you left your plane. */
   | { kind: "inflate"; from: number; to: number }
   | { kind: "landed"; layer: number; x: number; y: number }
@@ -663,6 +673,8 @@ export interface Run {
   chain: Chain | null;
   /** How far up the universe you have built: an index into protein.RUNGS. */
   epoch: number;
+  /** Antinode II: MeM0_ rY, the field of efficiency and optimism (mem0ry.ts). */
+  mem0ry: Mem0ry;
   /**
    * A cell left in the water singing like you, and when it stops.
    *
@@ -728,6 +740,7 @@ export function startRun(seed = 1, ebb = false): Run {
     assemblies: [],
     chain: null,
     epoch: 0,
+    mem0ry: newMem0ry((seed ^ 0x6d656d30) >>> 0, Math.max(1, world.mode)),
     lure: null,
     events: [],
     aim: { x: START.x + ARENA_W * 0.3, y: START.y + ARENA_H * 0.3 },
@@ -891,6 +904,14 @@ export interface Input {
 
 export function step(run: Run, input: Input, dt: number): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
+  const wet = !run.matter;
+  stepWater(run, input, dt);
+  // MeM0_ rY reads the frame's news, so it runs last, and only in the water:
+  // inside the matter the water's clock is stopped, and so is its field.
+  if (wet && !run.matter && run.phase !== "dead") mem0ryStep(run, input, dt);
+}
+
+function stepWater(run: Run, input: Input, dt: number): void {
   // Inside the matter the water does not exist for you, and it waits: its
   // clock does not run while you are not in it.
   if (run.matter) { inMatter(run, input, dt); return; }
@@ -918,7 +939,9 @@ export function step(run: Run, input: Input, dt: number): void {
   w.medium = waterAt(run, you.y, waterLayer(run));
 
   const wasSpent = w.spent;
+  const beforeGrip = w.stamina;
   grip(w, grips && alive, dt);
+  rebate(run, beforeGrip, STAMINA_MAX);
   // GILLS, if this run evolved it: the reservoir fills faster, and only while
   // it is filling — a hand that is closed is still spending.
   if (!grips && !w.spent && rankOf(run, "gills") > 0) {
@@ -926,7 +949,9 @@ export function step(run: Run, input: Input, dt: number): void {
   }
   if (w.spent && !wasSpent) run.events.push({ kind: "spent" });
 
+  const beforeDash = w.stamina;
   if (alive && input.dash && beginDash(you, w, input.move.x, input.move.y)) {
+    rebate(run, beforeDash, STAMINA_MAX);
     // What a burst costs is the pilot's rule; what this run gives back of it is
     // SURGE and a Strider's RUSH, paid straight back so the pilot is untouched.
     const refund = rushing(run) ? DASH_COST : DASH_COST * 0.3 * rankOf(run, "surge");
@@ -961,7 +986,9 @@ export function step(run: Run, input: Input, dt: number): void {
 
   // ANTINODE II's two verbs. Changing plane before throwing, so a throw on the
   // frame you leave is refused rather than thrown from no plane at all.
+  const beforeRise = w.stamina;
   if (input.rise && !(input.rise < 0 && sinkIntoBound(run))) rise(run, input.rise);
+  if (w.stamina < beforeRise) rebate(run, beforeRise, STAMINA_MAX);
   if (input.fire && (input.fire.x !== 0 || input.fire.y !== 0)) fling(run, input.fire.x, input.fire.y);
 
   // arrivals
@@ -1472,7 +1499,8 @@ function settle(run: Run, dt: number): void {
     // because `held > 0` is also what tells a hunter it is held (see `hunt`)
     // and a body in your hand must never be free to strike from it.
     e.held += dt * Math.max(HELD_FLOOR, wellDepth(lw, e.x, e.y, particleOf(e)));
-    const holds = beast(e.species).hold * (1 - 0.2 * rankOf(run, "cilia"));
+    // MeM0_ rY: in a strong field your hold takes things apart sooner.
+    const holds = beast(e.species).hold * (1 - 0.2 * rankOf(run, "cilia")) * holdScale(run);
     if (e.held + (e.pinned ?? 0) >= holds) dead.push(e);
   }
   for (const e of dead) kill(run, e);
@@ -3088,7 +3116,15 @@ function contact(run: Run, dt: number): void {
         e.x += (dx / r) * KNOCKBACK; e.y += (dy / r) * KNOCKBACK; e.held = 0;
       }
     }
-    if (run.integrity <= 0) {
+    if (run.integrity <= 0 && remember(run)) {
+      // MeM0_ rY: the wave remembers itself. Whole again, the hand full, and
+      // the vesicle's collapse throws off whatever was on you.
+      run.integrity = maxIntegrity(run);
+      run.iframe = IFRAME * 1.5;
+      run.wave.stamina = STAMINA_MAX;
+      run.wave.spent = false;
+      if (run.layer >= 0) cavitate(run);
+    } else if (run.integrity <= 0) {
       run.integrity = 0;
       run.phase = "dead";
       run.events.push({ kind: "death" });

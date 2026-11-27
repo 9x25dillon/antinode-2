@@ -58,6 +58,7 @@ import {
 import { CHANNEL_HEIGHT, MAX_MODE, modeFrequency, planes, together } from "../game/depth.js";
 import { TRANSIT_TIME, rise, transitProgress } from "../game/vesicle.js";
 import { FLING_LIFE } from "../game/fling.js";
+import { ETA_MAX, nextCost } from "../game/mem0ry.js";
 import { stratumName } from "../game/strata.js";
 import { STREAMS, mediumAt, streamBand, streamName } from "../game/streams.js";
 import {
@@ -2167,6 +2168,30 @@ export class Game {
         case "death":
           this.flash = 1; this.flashRed = true; this.shake = 16;
           this.sfx.spent();
+          break;
+        // ── MeM0_ rY ──
+        case "moment":
+          this.water.ripple(px(ev.x), px(ev.y), 50 + Math.min(120, ev.size * 0.5), 0.6, 0.7);
+          this.ring(ev.x, ev.y, 4, 40, 0.4, "200,160,255");
+          break;
+        case "ignite":
+          this.water.ripple(px(ev.x), px(ev.y), 320, 1.2, 0.6);
+          this.flash = Math.max(this.flash, 0.25); this.flashRed = false;
+          this.popups.push({ x: ev.x, y: ev.y - 40e-6, text: "BROADCAST · EVERY PLANE", life: 1.4, colour: "#c8a0ff", big: false });
+          break;
+        case "sync":
+          this.sfx.capture(ev.n);
+          this.say(`${ev.n} SHELLS IN STEP · THE FIELD GROWS LOUDER`);
+          break;
+        case "remembered":
+          this.sfx.shell(true);
+          this.flash = 1; this.flashRed = false;
+          this.shake = Math.max(this.shake, 12);
+          this.hitstop = Math.max(this.hitstop, 0.2);
+          this.water.ripple(px(ev.x), px(ev.y), 300, 1.6, 1);
+          this.burst(ev.x, ev.y, 50, "255,214,110");
+          this.toast = `THE WAVE REMEMBERS ITSELF · LIFE ${ev.continues} · NEXT COSTS ${Math.ceil(nextCost(run))}`;
+          this.toastT = 3.5;
           break;
       }
     }
@@ -4779,6 +4804,18 @@ export class Game {
       g.lineCap = "butt";
     }
 
+    // MeM0_ rY under you: a violet halo as wide and as bright as the field is
+    // strong. Decoration only; what it does is in the HUD's numbers.
+    const eta = run.mem0ry.eta / ETA_MAX;
+    if (eta > 0.02) {
+      const R = 26 + eta * 70;
+      const halo = g.createRadialGradient(x, y, 4, x, y, R);
+      halo.addColorStop(0, `rgba(200,160,255,${(0.28 * eta).toFixed(3)})`);
+      halo.addColorStop(1, "rgba(200,160,255,0)");
+      g.fillStyle = halo;
+      g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+    }
+
     // Your hand: the 1/e width of the apodisation, which is the actual reach of
     // the grip and visibly closes when you pull the trigger.
     const reach = px(w.focus);
@@ -5171,6 +5208,17 @@ export class Game {
     const af = w.amplitude / w.maxAmplitude;
     bar(g, 18, 103, 176, 4, af, w.inverted ? `rgb(${ANTI})` : `rgb(${NODE})`,
       w.inverted ? "GRIP · ANTINODE · PUSH" : "GRIP · NODE · PULL");
+
+    // MeM0_ rY: what the field under you buys, and what the reserve can pay.
+    // Under the world line, clear of the objective panel (y 127 to 217).
+    const mem = run.mem0ry;
+    bar(g, 18, 238, 84, 4, mem.eta / ETA_MAX, "#c8a0ff", `EFFICIENCY ${Math.round(mem.eta * 100)}%`);
+    bar(g, 110, 238, 84, 4, mem.omega, GOLD, `OPTIMISM ${Math.round(mem.omega * 100)}%`);
+    const cost = nextCost(run);
+    g.font = `700 8px ${MONO}`;
+    g.fillStyle = mem.reserve >= cost ? GOLD : FAINT;
+    g.fillText(`MeM0_ rY  ·  NEXT LIFE ${Math.floor(mem.reserve)}/${Math.ceil(cost)}`
+      + (mem.locked ? `  ·  ${mem.shells.length} IN STEP` : ""), 18, 258);
 
     // the world, honestly
     const world = run.world;
