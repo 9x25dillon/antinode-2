@@ -58,6 +58,7 @@ import {
 import { CHANNEL_HEIGHT, MAX_MODE, modeFrequency, planes, together } from "../game/depth.js";
 import { TRANSIT_TIME, rise, transitProgress } from "../game/vesicle.js";
 import { FLING_LIFE } from "../game/fling.js";
+import { ETA_MAX, nextCost } from "../game/mem0ry.js";
 import { stratumName } from "../game/strata.js";
 import { STREAMS, mediumAt, streamBand, streamName } from "../game/streams.js";
 import {
@@ -66,7 +67,9 @@ import {
 } from "../game/run.js";
 import { type Particle } from "../src/gorkov.js";
 import { Water, planeTint } from "./water.js";
-import { KING_KNIT, TEMPERS, type Temper, kingsLeft, standing } from "../game/court.js";
+import {
+  GUARD_TIME, GUARD_WARN, KING_KNIT, TEMPERS, type Temper, kingsLeft, skipLane, standing,
+} from "../game/court.js";
 
 /** Each plane's court colour, "r,g,b": plane 1 gold, 2 violet, 3 cyan, ... */
 const COURT_RGB = ["255,201,74", "196,128,255", "90,224,255", "255,122,182", "140,255,160", "255,150,90"];
@@ -609,6 +612,8 @@ export class Game {
 
   private sparks: Spark[] = [];
   private popups: Popup[] = [];
+  /** Last time a "BRACED" popup was shown, so a held hand does not spam it. */
+  private bracedAt = -1;
   private rings: Ring[] = [];
   private beams: Beam[] = [];
   /**
@@ -1950,6 +1955,25 @@ export class Game {
           this.planeTitleT = 2.4;
           break;
         }
+        case "guard-up":
+          this.ring(ev.x, ev.y, 10, 55, 0.35, courtRgb(run.seat));
+          break;
+        case "parried":
+          this.sfx.thump();
+          this.shake = Math.max(this.shake, 6);
+          this.burst(ev.x, ev.y, 16, courtRgb(run.seat));
+          this.popups.push({ x: ev.x, y: ev.y, text: "PARRIED", life: 0.9, colour: RED, big: true });
+          break;
+        case "skip-warn":
+          this.sfx.thump();
+          this.ring(ev.x, ev.y, 10, 70, 0.4, courtRgb(run.seat));
+          break;
+        case "braced":
+          if (this.t - this.bracedAt > 0.5) {
+            this.bracedAt = this.t;
+            this.popups.push({ x: ev.x, y: ev.y, text: "BRACED", life: 0.8, colour: GOLD, big: false });
+          }
+          break;
         case "court-seat": {
           const k = run.court[ev.layer];
           if (run.phase === "reign") {
@@ -2144,6 +2168,30 @@ export class Game {
         case "death":
           this.flash = 1; this.flashRed = true; this.shake = 16;
           this.sfx.spent();
+          break;
+        // ── MeM0_ rY ──
+        case "moment":
+          this.water.ripple(px(ev.x), px(ev.y), 50 + Math.min(120, ev.size * 0.5), 0.6, 0.7);
+          this.ring(ev.x, ev.y, 4, 40, 0.4, "200,160,255");
+          break;
+        case "ignite":
+          this.water.ripple(px(ev.x), px(ev.y), 320, 1.2, 0.6);
+          this.flash = Math.max(this.flash, 0.25); this.flashRed = false;
+          this.popups.push({ x: ev.x, y: ev.y - 40e-6, text: "BROADCAST · EVERY PLANE", life: 1.4, colour: "#c8a0ff", big: false });
+          break;
+        case "sync":
+          this.sfx.capture(ev.n);
+          this.say(`${ev.n} SHELLS IN STEP · THE FIELD GROWS LOUDER`);
+          break;
+        case "remembered":
+          this.sfx.shell(true);
+          this.flash = 1; this.flashRed = false;
+          this.shake = Math.max(this.shake, 12);
+          this.hitstop = Math.max(this.hitstop, 0.2);
+          this.water.ripple(px(ev.x), px(ev.y), 300, 1.6, 1);
+          this.burst(ev.x, ev.y, 50, "255,214,110");
+          this.toast = `THE WAVE REMEMBERS ITSELF · LIFE ${ev.continues} · NEXT COSTS ${Math.ceil(nextCost(run))}`;
+          this.toastT = 3.5;
           break;
       }
     }
@@ -4244,6 +4292,49 @@ export class Game {
       g.fillStyle = `rgba(${rgb},0.8)`;
       g.fillText(spec.blurb, x, y - r - 70);
       g.font = `700 10px ${MONO}`;
+      // THE TELLS. A skirmisher about to skip shows the lane it will take; a
+      // warden winding a volley is braced, and wears it as a shell.
+      const lane = skipLane(k);
+      if (lane) {
+        const warn = (k.skip?.warn ?? 0) > 0;
+        const tx = px(lane.x), ty = px(lane.y);
+        g.strokeStyle = `rgba(${rgb},${warn ? (0.5 + 0.5 * Math.sin(this.t * 30)).toFixed(2) : "0.9"})`;
+        g.lineWidth = warn ? 2 : 5;
+        g.setLineDash(warn ? [6, 6] : []);
+        g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke();
+        g.setLineDash([]);
+        g.beginPath(); g.arc(tx, ty, r * 1.2, 0, Math.PI * 2); g.stroke();
+        if (warn) {
+          g.fillStyle = `rgb(${rgb})`;
+          g.fillText("SKIP!", tx, ty - r * 1.2 - 8);
+        }
+      }
+      // A duelist's guard: an arc on your side of it, forming, then solid.
+      const gd = k.guard;
+      if (k.temper === "duelist" && gd && (gd.warn > 0 || gd.up > 0)) {
+        const face = Math.atan2(this.run.you.y - k.y, this.run.you.x - k.x);
+        const rising = gd.warn > 0;
+        const f = rising ? 1 - gd.warn / GUARD_WARN : 1;
+        const half = 1.2 * f;
+        g.strokeStyle = rising ? `rgba(${rgb},${(0.3 + 0.5 * f).toFixed(2)})` : `rgb(${rgb})`;
+        g.lineWidth = rising ? 3 : 8;
+        g.beginPath(); g.arc(x, y, r * 1.8 + 8, face - half, face + half); g.stroke();
+        if (!rising) {
+          const left = gd.up / GUARD_TIME;
+          g.lineWidth = 2;
+          g.strokeStyle = "rgba(255,255,255,0.8)";
+          g.beginPath(); g.arc(x, y, r * 1.8 + 15, face - 1.2 * left, face + 1.2 * left); g.stroke();
+        }
+        g.fillStyle = `rgb(${rgb})`;
+        g.fillText(rising ? "RAISING ITS GUARD" : "GUARD UP · HOLD FIRE", x, y + r * 1.8 + 22);
+      }
+      if (heavy && k.beat <= windLength(this.run)) {
+        g.strokeStyle = "rgba(255,215,110,0.9)";
+        g.lineWidth = 7;
+        g.beginPath(); g.arc(x, y, r * 1.8 + 4, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "rgb(255,215,110)";
+        g.fillText("BRACED · WAIT FOR THE VOLLEY", x, y + r * 1.8 + 22);
+      }
     }
     if (faltering(this.run)) {
       // IT IS OPEN. Said loudly, because it lasts two and a half seconds and it
@@ -4713,6 +4804,18 @@ export class Game {
       g.lineCap = "butt";
     }
 
+    // MeM0_ rY under you: a violet halo as wide and as bright as the field is
+    // strong. Decoration only; what it does is in the HUD's numbers.
+    const eta = run.mem0ry.eta / ETA_MAX;
+    if (eta > 0.02) {
+      const R = 26 + eta * 70;
+      const halo = g.createRadialGradient(x, y, 4, x, y, R);
+      halo.addColorStop(0, `rgba(200,160,255,${(0.28 * eta).toFixed(3)})`);
+      halo.addColorStop(1, "rgba(200,160,255,0)");
+      g.fillStyle = halo;
+      g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+    }
+
     // Your hand: the 1/e width of the apodisation, which is the actual reach of
     // the grip and visibly closes when you pull the trigger.
     const reach = px(w.focus);
@@ -5105,6 +5208,17 @@ export class Game {
     const af = w.amplitude / w.maxAmplitude;
     bar(g, 18, 103, 176, 4, af, w.inverted ? `rgb(${ANTI})` : `rgb(${NODE})`,
       w.inverted ? "GRIP · ANTINODE · PUSH" : "GRIP · NODE · PULL");
+
+    // MeM0_ rY: what the field under you buys, and what the reserve can pay.
+    // Under the world line, clear of the objective panel (y 127 to 217).
+    const mem = run.mem0ry;
+    bar(g, 18, 238, 84, 4, mem.eta / ETA_MAX, "#c8a0ff", `EFFICIENCY ${Math.round(mem.eta * 100)}%`);
+    bar(g, 110, 238, 84, 4, mem.omega, GOLD, `OPTIMISM ${Math.round(mem.omega * 100)}%`);
+    const cost = nextCost(run);
+    g.font = `700 8px ${MONO}`;
+    g.fillStyle = mem.reserve >= cost ? GOLD : FAINT;
+    g.fillText(`MeM0_ rY  ·  NEXT LIFE ${Math.floor(mem.reserve)}/${Math.ceil(cost)}`
+      + (mem.locked ? `  ·  ${mem.shells.length} IN STEP` : ""), 18, 258);
 
     // the world, honestly
     const world = run.world;

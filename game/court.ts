@@ -81,6 +81,113 @@ export function temperOf(layer: number, n: number): Temper {
   return "duelist";
 }
 
+// ── signature moves ─────────────────────────────────────────────────────────
+//
+// SKIRMISHER: THE SKIP. Every SKIP_EVERY seconds it stops dead for SKIP_WARN
+// (the tell: its halo flares and the lane it will take is drawn), then lunges
+// sideways across your line at SKIP_SPEED times its pace, alternating sides.
+// It moves itself as it always has (it drags itself toward you), so the
+// physics rule is untouched; only the direction and timing are new.
+//
+// WARDEN: THE BRACE. While it winds up a volley it is planted, and planted it
+// takes only WARDEN_BRACE of any damage. Hit it between volleys.
+
+/** Seconds between a skirmisher's skips. */
+export const SKIP_EVERY = 4.2;
+/** Seconds it stands still and shows the lane before it skips. */
+export const SKIP_WARN = 0.6;
+/** Seconds the lunge lasts. */
+export const SKIP_TIME = 0.32;
+/** Lunge speed as a multiple of its own pace. */
+export const SKIP_SPEED = 7;
+/** Share of damage a bracing warden takes. */
+export const WARDEN_BRACE = 0.45;
+
+// DUELIST: THE PARRY. Every GUARD_EVERY seconds it raises a guard (GUARD_WARN
+// to rise, shown as an arc forming on your side of it), and for GUARD_TIME
+// any shot that reaches it is thrown straight back at you as one of its own
+// arms. Shots while the guard is down land as always: time them.
+
+/** Seconds between a duelist's guards. */
+export const GUARD_EVERY = 4.6;
+/** Seconds the guard takes to rise (it does not parry yet). */
+export const GUARD_WARN = 0.45;
+/** Seconds the guard is up and parrying. */
+export const GUARD_TIME = 1.3;
+/** A parried shot goes back this many times as fast as a volley arm. */
+export const PARRY_SPEED = 1.35;
+
+/** Step a duelist's guard. Returns true on the frame it starts to rise. */
+export function stepGuard(k: Sovereign, dt: number): boolean {
+  if (k.temper !== "duelist") return false;
+  const g = k.guard ??= { cool: GUARD_EVERY, warn: 0, up: 0 };
+  if (g.up > 0) { g.up = Math.max(0, g.up - dt); if (g.up === 0) g.cool = GUARD_EVERY; return false; }
+  if (g.warn > 0) { g.warn = Math.max(0, g.warn - dt); if (g.warn === 0) g.up = GUARD_TIME; return false; }
+  g.cool -= dt;
+  if (g.cool > 0) return false;
+  g.warn = GUARD_WARN;
+  return true;
+}
+
+/** Is this king's guard up and parrying right now? */
+export function parrying(k: Sovereign): boolean {
+  return k.temper === "duelist" && (k.guard?.up ?? 0) > 0;
+}
+
+export type SkipPhase = "warn" | "skip" | null;
+
+/**
+ * Step a skirmisher's skip. Returns the velocity it moves at this frame when
+ * the skip decides (stand still during the tell, lunge during the skip), or
+ * null to move as usual. `fresh` is set true on the frame the tell begins.
+ * `ready` false (winding a volley) holds a due tell back without stopping
+ * the clock.
+ */
+export function stepSkip(
+  k: Sovereign, you: { x: number; y: number }, speed: number, dt: number, ready = true,
+): { v: { x: number; y: number } | null; phase: SkipPhase; fresh: boolean } {
+  if (k.temper !== "skirmisher") return { v: null, phase: null, fresh: false };
+  const s = k.skip ??= { cool: SKIP_EVERY, warn: 0, dash: 0, vx: 0, vy: 0, side: 1 };
+  if (s.dash > 0) {
+    s.dash = Math.max(0, s.dash - dt);
+    return { v: { x: s.vx, y: s.vy }, phase: "skip", fresh: false };
+  }
+  if (s.warn > 0) {
+    s.warn = Math.max(0, s.warn - dt);
+    if (s.warn === 0) {
+      s.dash = SKIP_TIME;
+      s.cool = SKIP_EVERY;
+    }
+    return { v: { x: 0, y: 0 }, phase: "warn", fresh: false };
+  }
+  s.cool -= dt;
+  // The clock always runs; a new tell waits until it is free to move.
+  if (s.cool > 0 || !ready) return { v: null, phase: null, fresh: false };
+  // The lane is fixed when the tell starts, so what you are shown is what it does.
+  const hx = you.x - k.x, hy = you.y - k.y;
+  const r = Math.hypot(hx, hy) || 1e-12;
+  const sp = speed * SKIP_SPEED;
+  // Across your line, slightly toward you: it cuts past, it does not retreat.
+  s.vx = ((-hy * s.side) / r) * sp + (hx / r) * sp * 0.35;
+  s.vy = ((hx * s.side) / r) * sp + (hy / r) * sp * 0.35;
+  s.side = -s.side;
+  s.warn = SKIP_WARN;
+  return { v: { x: 0, y: 0 }, phase: "warn", fresh: true };
+}
+
+/** Where a skip under way (or shown) ends, for the screen. */
+export function skipLane(k: Sovereign): { x: number; y: number } | null {
+  const s = k.skip;
+  if (!s || (s.warn <= 0 && s.dash <= 0)) return null;
+  const left = s.warn > 0 ? SKIP_TIME : s.dash;
+  return { x: k.x + s.vx * left, y: k.y + s.vy * left };
+}
+
+/** Share of damage this king takes right now (the warden's brace). */
+export function braceOf(k: Sovereign, winding: boolean): number {
+  return k.temper === "warden" && winding ? WARDEN_BRACE : 1;
+}
+
 /** The part of a Run the court reads and writes. */
 export interface Courtly {
   court: Sovereign[];

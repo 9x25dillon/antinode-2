@@ -49,9 +49,27 @@ const arm = (page, n = 1) => state(page, (n) => {
 
   check(await page.locator("#touch .fire").isVisible(), "there is a FIRE button");
   check(await page.locator("#touch .menu .depth").first().innerText() === "RISE", "and RISE / SINK where the retune was");
+  check(await page.locator("#touch .retune").isVisible(), "RETUNE has its own control away from RISE / SINK");
 
   const start = await state(page, () => ({ layer: window.drifter.state.layer, mode: window.drifter.state.world.mode }));
   check(start.layer === 0 && start.mode >= 3, `you begin on the floor of a ${start.mode}-plane stack`);
+
+  const retuneUp = page.locator("#touch .retune button").nth(1);
+  await retuneUp.tap();
+  await page.waitForTimeout(500);
+  check(await state(page, () => window.drifter.state.world.mode) === start.mode,
+    "a quick RETUNE tap does not move every plane");
+
+  const retune = await retuneUp.boundingBox();
+  const retuneAt = { x: retune.x + retune.width / 2, y: retune.y + retune.height / 2 };
+  const retuneCdp = await page.context().newCDPSession(page);
+  await retuneCdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [retuneAt] });
+  await page.waitForTimeout(500);
+  await retuneCdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await retuneCdp.detach();
+  check(await state(page, () => window.drifter.state.world.mode) === start.mode + 1,
+    "holding RETUNE + confirms one whole-channel step");
+
   await page.locator("#touch .menu .depth").first().tap();
   await page.waitForTimeout(60);
   check(await state(page, () => window.drifter.state.transit !== null), "RISE fills a vesicle");

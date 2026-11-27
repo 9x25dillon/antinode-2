@@ -38,6 +38,7 @@ Each rung is something the existing maths already knows how to say:
 | 3 | Super structures: crystals stacked through planes: pillars, waveguides, walls that sound can't pass (`game/super.ts`) | **Built** (2026-11-19) |
 | 4a | **Forms from play:** your body is drawn as the form your strongest habit grew (lancer, diver, mason, phantom), tier 1 at its pace and tier 2 at three times. Looks only | **Built** (2026-11-14) |
 | 4b | **Forms carry perks:** lancer shots fly faster and pin longer; diver vesicles cost less and land wider; mason buildings are stronger; phantom leaks less and tunes faster in the matter | **Built** (2026-11-14) |
+| 5 | **MeM0_ rY:** a field of efficiency and optimism fed by game versions of consciousness theories (microtubules and Orch-OR, synchrony, the global workspace, IIT, PCI and more). It rebates stamina, shortens holds, and banks a reserve that pays for continues (`game/mem0ry.ts`, design in `docs/MEM0RY_FIELD.txt`) | **Built** (2026-11-27) |
 | — | Retune on touch and gamepad (keyboard only for now: `[` `]`, Shift + wheel) | Open |
 | — | Tune pace on a real phone (Pixel): shot speed, fire rate, vesicle cost, motif budget | Open |
 
@@ -182,4 +183,5 @@ Every plane of the stack has its own throne, each standing somewhere different (
 - **Waveguide echo shots** travel on the other plane and can wound the king there while you fight this one.
 - **The next world is made from everything the court was fed**, replayed as one sovereign (`unionOf`), so splitting cells across planes changes the fights, never the inheritance.
 - **Temperaments** (only when two or more kings wake together; a lone king is unchanged): the floor's king is a **Warden** (×1.35 HP, ×0.7 speed, volleys ×1.25 apart, knits ×1.5), the top plane's a **Skirmisher** (×0.7 HP, ×1.6 speed, volleys ×0.7 apart, knits ×0.5), any plane between a **Duelist** (unchanged). The direction follows the stack, which gets lighter going up; the numbers are gameplay (`TEMPERS`).
+- **Signature moves** (court.ts): the **Skirmisher skips**: every 4.2 s it stops for 0.6 s and shows its lane ("SKIP!"), then lunges across your line at 7× its pace. The **Warden braces**: while winding a volley it takes 45% damage (gold shell, "BRACED"). The **Duelist parries**: every 4.6 s its guard rises (0.45 s) and stays up 1.3 s; a shot that reaches it then comes back at you as one of its arms ("PARRIED"). Hit it with the guard down.
 - Save version 5: a v4 file's one throne becomes plane 1's; the other thrones are put up empty on the first step.

@@ -6,7 +6,11 @@ import { type Input, bondWithSovereign, crown, enterWorld, startRun, step } from
 import { TAME_TIME } from "../game/ecology.js";
 import { cellFor } from "../game/lattice.js";
 import { cadence, feed, sovereignSpeed } from "../game/world.js";
-import { KING_KNIT, unionOf } from "../game/court.js";
+import {
+  GUARD_EVERY, GUARD_WARN, KING_KNIT, SKIP_EVERY, SKIP_TIME, SKIP_WARN, WARDEN_BRACE, unionOf,
+} from "../game/court.js";
+import { hurtSovereign, windLength } from "../game/combat.js";
+import { FLING_SPEED, flyShots } from "../game/fling.js";
 import { restore, serialise, snapshot } from "../game/save.js";
 
 const IDLE: Input = { move: { x: 0, y: 0 }, grip: false, dash: false };
@@ -174,5 +178,94 @@ describe("the court: one throne per plane", () => {
     assert.equal(back.seat, 1);
     assert.equal(back.throne, back.court[1], "the seat is the court's own throne, not a copy");
     assert.deepEqual(back.court[0].fed, ["222"]);
+  });
+
+  it("a skirmisher stops to show its lane, then skips along it", () => {
+    const run = startRun(16);
+    const n = run.court.length;
+    for (const k of run.court) feed(k, cellFor("222"));
+    crown(run);
+    run.layer = n - 1;
+    step(run, IDLE, 1 / 60);
+    const k = run.throne;
+    assert.equal(k.temper, "skirmisher");
+    run.you.x = k.x + 150e-6; run.you.y = k.y;
+    const dt = 1 / 60;
+    let warnAt: { x: number; y: number } | null = null;
+    let lane: { tx: number; ty: number } | null = null;
+    for (let i = 0; i < 60 * (SKIP_EVERY + 1) && !warnAt; i++) {
+      step(run, IDLE, dt);
+      const ev = run.events.find((e) => e.kind === "skip-warn");
+      if (ev && ev.kind === "skip-warn") { warnAt = { x: k.x, y: k.y }; lane = { tx: ev.tx, ty: ev.ty }; }
+      run.events.length = 0;
+    }
+    assert.ok(warnAt && lane, "it gives a tell");
+    for (let i = 0; i < Math.round(60 * (SKIP_WARN + SKIP_TIME)) + 2; i++) step(run, IDLE, dt);
+    const moved = Math.hypot(k.x - warnAt!.x, k.y - warnAt!.y);
+    assert.ok(moved > 40e-6, `it skipped (${(moved * 1e6).toFixed(0)} um)`);
+    // It went where it said, give or take the field pulling on it.
+    const miss = Math.hypot(k.x - lane!.tx, k.y - lane!.ty);
+    assert.ok(miss < moved * 0.5, `along the lane it showed (missed by ${(miss * 1e6).toFixed(0)} um)`);
+  });
+
+  it("a warden winding a volley is braced and takes less damage", () => {
+    const run = startRun(17);
+    for (const k of run.court) feed(k, cellFor("622"));
+    crown(run);
+    const k = run.throne;
+    assert.equal(k.temper, "warden");
+    k.beat = 10;   // not winding
+    const open = hurtSovereign(run, 10);
+    k.beat = windLength(run) * 0.5;   // winding
+    const braced = hurtSovereign(run, 10);
+    assert.ok(Math.abs(braced - open * WARDEN_BRACE) < 1e-9, `${braced} vs ${open}`);
+    assert.ok(run.events.some((e) => e.kind === "braced"));
+  });
+
+  it("a duelist's guard throws a shot back; with the guard down the shot lands", () => {
+    const run = startRun(18);
+    for (const k of run.court) feed(k, cellFor("622"));
+    crown(run);
+    run.layer = 1;
+    step(run, IDLE, 1 / 60);
+    const k = run.throne;
+    assert.equal(k.temper, "duelist");
+    run.you.x = k.x + 150e-6; run.you.y = k.y;
+    const shoot = () => run.shots.push({
+      id: run.nextId++, x: k.x + 18e-6, y: k.y, vx: -FLING_SPEED, vy: 0, life: 1, layer: run.seat,
+      parts: ["a2"], radius: 3e-6, boosted: false,
+    });
+
+    // Guard down: the shot lands.
+    k.guard = { cool: GUARD_EVERY, warn: 0, up: 0 };
+    const hp = k.hp;
+    shoot(); flyShots(run, 1 / 60);
+    assert.ok(k.hp < hp, "an unguarded shot hurts it");
+
+    // Guard up: the shot comes back as one of its arms, aimed at you.
+    k.guard = { cool: 0, warn: 0, up: 1 };
+    const before = k.hp, bolts = run.bolts.length;
+    shoot(); flyShots(run, 1 / 60);
+    assert.equal(k.hp, before, "a parried shot does no harm");
+    assert.equal(run.bolts.length, bolts + 1, "it comes back");
+    const b = run.bolts[run.bolts.length - 1];
+    assert.ok(b.vx > 0 && b.layer === run.seat, "toward you, in its own water");
+    assert.ok(run.events.some((e) => e.kind === "parried"));
+  });
+
+  it("a duelist raises its guard on a clock, with a tell first", () => {
+    const run = startRun(19);
+    for (const k of run.court) feed(k, cellFor("222"));
+    crown(run);
+    run.layer = 1;
+    step(run, IDLE, 1 / 60);
+    let raised = -1;
+    for (let i = 0; i < 60 * (GUARD_EVERY + 1) && raised < 0; i++) {
+      step(run, IDLE, 1 / 60);
+      if (run.events.some((e) => e.kind === "guard-up")) raised = i;
+      run.events.length = 0;
+    }
+    assert.ok(raised >= 0, "the guard comes up");
+    assert.ok((run.throne.guard?.warn ?? 0) > 0 && (run.throne.guard?.warn ?? 0) <= GUARD_WARN, "rising first");
   });
 });

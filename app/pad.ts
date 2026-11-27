@@ -24,6 +24,8 @@ const DEADZONE = 0.22;
 const CURVE = 1.35;
 /** A trigger past this counts as pulled. */
 const TRIGGER = 0.35;
+/** Glass-only guard for moving every plane in the channel at once. */
+export const TOUCH_RETUNE_HOLD = 400;
 
 export interface Intent {
   /** Direction and magnitude, 0..1. The trap offset, not a velocity. */
@@ -172,6 +174,7 @@ export class Pad {
   /** Pressed by a finger since the last `read`, and let go of before it. */
   private unread = new Set<string>();
   private letGo = new Set<string>();
+  private touchDepth: { dir: number; since: number; fired: boolean } | null = null;
 
   /** Hold a key down on behalf of an on-screen button. */
   press(code: string): void {
@@ -202,7 +205,7 @@ export class Pad {
    */
   private everMoved = false;
 
-  constructor() {
+  constructor(private readonly now: () => number = () => performance.now()) {
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       this.keys.add(e.code);
@@ -281,7 +284,12 @@ export class Pad {
       out.cycle = (anyHit(m.prev) ? -1 : 0) + (anyHit(m.next) ? 1 : 0);
       out.confirm = anyHit(m.confirm);
       out.pause = anyHit(m.pause);
-      out.rise = (anyHit(m.up) ? 1 : 0) + (anyHit(m.down) ? -1 : 0);
+      const padDepth = (anyHit(m.up) ? 1 : 0) + (anyHit(m.down) ? -1 : 0);
+      // Every standard button is occupied. RT is the safe modifier: it is an
+      // ordinary held grip with no release action, unlike LB (tap to lift,
+      // hold for a lure). Plain D-pad remains rise/sink.
+      if (gp.mapping === "standard" && down(RT)) out.depth += padDepth;
+      else out.rise += padDepth;
       out.fireAlong = anyDown(m.fire);
       out.call = anyHit(m.call);
       if (this.trimShown) out.forge = gp.mapping === "standard" && anyHit([10]);
@@ -341,6 +349,15 @@ export class Pad {
     // The whole-channel retune, which moves every plane at once.
     if (tap("BracketRight")) out.depth += 1;
     if (tap("BracketLeft")) out.depth -= 1;
+    const heldDepth = (k("TouchRetuneUp") ? 1 : 0) - (k("TouchRetuneDown") ? 1 : 0);
+    if (heldDepth === 0) {
+      this.touchDepth = null;
+    } else if (!this.touchDepth || this.touchDepth.dir !== heldDepth) {
+      this.touchDepth = { dir: heldDepth, since: this.now(), fired: false };
+    } else if (!this.touchDepth.fired && this.now() - this.touchDepth.since >= TOUCH_RETUNE_HOLD) {
+      out.depth += heldDepth;
+      this.touchDepth.fired = true;
+    }
 
     if (k("Space") || k("ShiftLeft") || k("ShiftRight")) out.grip = true;
     if (tap("KeyK") || tap("KeyJ") || tap("ControlLeft")) out.dash = true;
@@ -451,7 +468,7 @@ export class Pad {
 export const GLYPH = {
   pad: {
     move: "L STICK", grip: "RT", dash: "A", place: "X", crown: "Y",
-    lift: "LB", cycle: "B", confirm: "START", pause: "START", depth: "[ ]", call: "R3",
+    lift: "LB", cycle: "B", confirm: "START", pause: "START", depth: "RT + D-PAD", call: "R3",
     mute: "BACK", rise: "D-PAD", fire: "R STICK / RB", fold: "L3",
   },
   // Mouse first, because the movement this game wants is a direction WITH a
@@ -466,7 +483,7 @@ export const GLYPH = {
   // thing under your thumb.
   touch: {
     move: "STICK", grip: "GRIP", dash: "BURST", place: "BUILD", crown: "THRONE",
-    lift: "LIFT", cycle: "NEXT", confirm: "TAP", pause: "II", depth: "—", call: "CALL",
+    lift: "LIFT", cycle: "NEXT", confirm: "TAP", pause: "II", depth: "RETUNE − / +", call: "CALL",
     mute: "♪", rise: "RISE / SINK", fire: "FIRE", fold: "FOLD",
   },
 } as const;

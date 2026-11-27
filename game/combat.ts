@@ -28,6 +28,7 @@
 // The first world has no gambits, so the phase people learn the game in is the
 // game it has always been.
 
+import { braceOf } from "./court.js";
 import {
   type Bolt, type Run, BOLT_LIFE, BOLT_SPEED, VOLLEY_WIND, kill, prey, topple,
 } from "./run.js";
@@ -149,8 +150,11 @@ export function hurtSovereign(run: Run, raw: number): number {
   const f = run.fray;
   // REFINE rides here because this is the one door: it is worth the same 3% a
   // rank whether the wound came from a building, your hand or a thrown arm.
-  const damage = raw * (1 + 0.03 * rankOf(run, "refine"));
+  // ANTINODE II court: a warden winding up a volley is planted and braced.
+  const brace = braceOf(k, run.phase === "reign" && k.beat <= windLength(run));
+  const damage = raw * (1 + 0.03 * rankOf(run, "refine")) * brace;
   if (!(damage > 0) || k.hp <= 0) return 0;
+  if (brace < 1) run.events.push({ kind: "braced", x: k.x, y: k.y });
   const line = k.maxHp * tameHealth(run);
   const crossing = !f.faltered && k.hp > line && k.hp - damage <= line;
   const floor = f.falter > 0 || crossing ? 1 : 0;

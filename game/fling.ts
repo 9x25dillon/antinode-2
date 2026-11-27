@@ -32,7 +32,8 @@
 // once and does not ask which ones were deep. That is why gathering is still
 // the first thing you do, and why a plane rich in motifs is worth travelling to.
 
-import { type Run, type Entity, kill, kingDownAway, particleOf, seated, supersOf } from "./run.js";
+import { type Run, type Entity, BOLT_LIFE, BOLT_SPEED, kill, kingDownAway, particleOf, seated, supersOf } from "./run.js";
+import { PARRY_SPEED, parrying } from "./court.js";
 import { beast } from "./beasts.js";
 import { sovereignParticle } from "./world.js";
 import { hurtSovereign, riposteDamage } from "./combat.js";
@@ -228,7 +229,19 @@ export function flyShots(run: Run, dt: number): void {
     // king on another plane while you fight this one.
     const target = run.court?.[s.layer] ?? k;
     if (target === k) {
-      if (fighting(run) && s.layer === run.seat && Math.hypot(s.x - k.x, s.y - k.y) < kingR + s.radius) {
+      if (fighting(run) && s.layer === run.seat && Math.hypot(s.x - k.x, s.y - k.y) < kingR + s.radius
+        && parrying(k)) {
+        // THE PARRY: what you threw comes back at you as one of its arms.
+        s.life = 0;
+        const dx = run.you.x - k.x, dy = run.you.y - k.y;
+        const r = Math.hypot(dx, dy) || 1e-12;
+        const v = BOLT_SPEED * PARRY_SPEED;
+        run.bolts.push({
+          x: k.x + (dx / r) * kingR, y: k.y + (dy / r) * kingR,
+          vx: (dx / r) * v, vy: (dy / r) * v, life: BOLT_LIFE, born: run.t, layer: run.seat,
+        });
+        run.events.push({ kind: "parried", x: s.x, y: s.y });
+      } else if (fighting(run) && s.layer === run.seat && Math.hypot(s.x - k.x, s.y - k.y) < kingR + s.radius) {
         s.life = 0;
         const damage = hurtSovereign(run, flingDamage(run, s.parts.length));
         if (damage > 0) {
